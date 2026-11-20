@@ -22,8 +22,8 @@ MAX_PROSPECTS = 100
 MAX_EVENTS = 10000
 MAX_STATE_BYTES = 5_000_000
 ERRORS = {"none", "audit_incomplete", "audit_failed", "robots_blocked", "policy_blocked"}
-ACTIONS = {"discovery", "audit", "draft", "suppression", "approval_config", "recovery"}
-STATUSES = {"queued", "succeeded", "retry", "failed", "pending", "blocked", "disabled", "approved"}
+ACTIONS = {"discovery", "audit", "draft", "suppression", "approval_config", "recovery", "reservation"}
+STATUSES = {"queued", "succeeded", "retry", "failed", "pending", "blocked", "disabled", "approved", "reserved"}
 
 
 def timestamp(now: int) -> str:
@@ -109,8 +109,18 @@ def robots_allowed(url: str) -> bool:
 
 def process(
     state, rows, *, now, run_id, workspace, audit=run_review_sites, robots=robots_allowed, limit=3,
-    daily_limit=6,
+    daily_limit=6, checkpoint_sealer=None,
 ):
+    """
+    Process prospects with optional pre-HTTP checkpoint sealing for idempotency.
+
+    Args:
+        checkpoint_sealer: Optional callable(state) -> None that seals the checkpoint.
+            Called before each external HTTP request (robots/audit) to persist
+            the reservation. If the process crashes after sealing, the next run
+            will see the "reserved" status and treat it as a failed attempt
+            (at-most-once semantics for uncertain in-flight work).
+    """
     if type(limit) is not int or not 1 <= limit <= 3:
         raise ValueError("Maximum three audits per run")
     if type(daily_limit) is not int or not 0 <= daily_limit <= 6:
@@ -166,6 +176,47 @@ def process(
             p["status"] = "removed"
             p["draft"] = None
             event(state, now, run_id, identity, "suppression", "blocked", "policy_blocked")
+
+    # Handle incomplete reservations from a previous crashed run.
+    # A prospect with status "reserved" but no audit result indicates an in-flight
+    # audit that may have completed externally. We treat it as a failed attempt
+    # to guarantee at-most-once semantics for uncertain work.
+    for identity, p in state["prospects"].items():
+        if p.get("status") == "reserved" and p.get("audit") is None:
+            # This reservation was made but no audit result was recorded.
+            # Increment attempt counter and mark as retry/failed.
+            p["attempts"] = p.get("attempts", 0) + 1
+            p["status"] = "failed" if p["attempts"] >= 3 else "retry"
+            p["next_attempt"] = now + 3600 * 2 ** (p["attempts"] - 1)
+            # Record a synthetic failed attempt in history if not already present
+            reservation_audit_id = p.get("reservation_audit_id")
+            if reservation_audit_id:
+                history = state.setdefault("audit_runs", [])
+                # Check if this audit_id already exists in history
+                if not any(a.get("audit_id") == reservation_audit_id for a in history):
+                    attempt = dict(
+                        audit_id=reservation_audit_id,
+                        prospect_id=identity,
+                        domain=p["domain"],
+                        execution_timestamp=p.get("reservation_timestamp", timestamp(now)),
+                        pipeline_run_id=p.get("reservation_run_id", "unknown"),
+                        auditor_version=version("website-auditor"),
+                        status="failed",
+                        retry_count=p["attempts"] - 1,
+                        failure_category="audit_failed",
+                        canonical_run_id=None,
+                        evidence_references=[],
+                        finding_counts={},
+                        encrypted_artifact_reference=None,
+                        checks_completed=[],
+                    )
+                    history.append(attempt)
+            event(state, now, run_id, identity, "audit", p["status"], "audit_failed")
+            # Clear reservation fields
+            p.pop("reservation_audit_id", None)
+            p.pop("reservation_run_id", None)
+            p.pop("reservation_timestamp", None)
+
     history = state.setdefault("audit_runs", [])
     if len(history) + limit > MAX_EVENTS:
         raise ValueError("Archive audit history before continuing")
@@ -194,8 +245,22 @@ def process(
             checks_completed=[],
         )
         history.append(attempt)
+
+        # PRE-HTTP RESERVATION: Mark prospect as reserved and seal checkpoint
+        # before any external HTTP request. This guarantees at-most-once semantics
+        # for uncertain in-flight work: if the process crashes after this point,
+        # the next run will see the "reserved" status and treat it as a failed attempt.
+        p["status"] = "reserved"
+        p["reservation_audit_id"] = attempt["audit_id"]
+        p["reservation_run_id"] = run_id
+        p["reservation_timestamp"] = timestamp(now)
+        event(state, now, run_id, identity, "reservation", "pending")
+        if checkpoint_sealer:
+            checkpoint_sealer(state)
+
         error = "audit_failed"
         try:
+            # robots() makes an HTTP request to fetch robots.txt
             if not robots(p["url"]):
                 error = "robots_blocked"
             else:
@@ -222,6 +287,12 @@ def process(
                     event(state, now, run_id, identity, "audit", "succeeded")
                     if p["draft"]:
                         event(state, now, run_id, identity, "draft", "pending")
+                    # Clear reservation fields on success
+                    p.pop("reservation_audit_id", None)
+                    p.pop("reservation_run_id", None)
+                    p.pop("reservation_timestamp", None)
+                    if checkpoint_sealer:
+                        checkpoint_sealer(state)
                     continue
                 error = "audit_incomplete"
         except Exception:
@@ -233,6 +304,12 @@ def process(
         attempt["status"] = "partial" if error == "audit_incomplete" else "failed"
         p["next_attempt"] = now + 3600 * 2 ** (p["attempts"] - 1)
         event(state, now, run_id, identity, "audit", p["status"], error)
+        # Clear reservation fields on failure
+        p.pop("reservation_audit_id", None)
+        p.pop("reservation_run_id", None)
+        p.pop("reservation_timestamp", None)
+        if checkpoint_sealer:
+            checkpoint_sealer(state)
     return metrics(state)
 
 
@@ -375,12 +452,18 @@ def main(argv=None):
                 )
             rows = policy_rows(Path(__file__).resolve().parents[1])
             with tempfile.TemporaryDirectory(prefix="wa-pipeline-") as temporary:
+                # Define checkpoint sealer for pre-HTTP reservation persistence
+                def checkpoint_sealer(current_state):
+                    if args.state:
+                        seal(current_state, args.state, key)
+
                 report = process(
                     state,
                     rows,
                     now=int(datetime.now(timezone.utc).timestamp()),
                     run_id=os.environ.get("GITHUB_RUN_ID", "local"),
                     workspace=Path(temporary),
+                    checkpoint_sealer=checkpoint_sealer,
                 )
             if args.state:
                 seal(state, args.state, key)
