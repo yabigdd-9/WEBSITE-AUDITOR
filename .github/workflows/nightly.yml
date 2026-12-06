@@ -25,11 +25,11 @@ jobs:
           persist-credentials: false
 
       - name: Restore snapshots from the last successful watchdog run
-        if: github.ref == 'refs/heads/master'
+        if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          previous_run=$(gh run list --workflow nightly.yml --branch master \
+          previous_run=$(gh run list --workflow nightly.yml --branch "$GITHUB_REF_NAME" \
             --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [[ -n "$previous_run" ]]; then
             snapshot_archive=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous_run/artifacts?name=nightly-watchdog-snapshots" \
