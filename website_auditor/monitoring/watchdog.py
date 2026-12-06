@@ -29,9 +29,9 @@ class Watchdog:
 
     def get_previous_snapshot(self, domain):
         snapshots = sorted(self.snapshot_dir.glob(f"{domain}_*.json"))
-        if len(snapshots) < 2:
+        if not snapshots:
             return None
-        return json.loads(snapshots[-2].read_text())
+        return json.loads(snapshots[-1].read_text())
 
     def detect_regressions(self, domain, current_defects):
         current_keys = sorted([
