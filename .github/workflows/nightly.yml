@@ -35,7 +35,11 @@ jobs:
             snapshot_archive=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous_run/artifacts?name=nightly-watchdog-snapshots" \
               --jq '.artifacts[] | select(.expired == false) | .id')
             if [[ -n "$snapshot_archive" ]]; then
-              gh run download "$previous_run" --name nightly-watchdog-snapshots --dir outputs/snapshots
+              restored_dir=$(mktemp -d "$RUNNER_TEMP/watchdog-snapshots.XXXXXX")
+              gh run download "$previous_run" --name nightly-watchdog-snapshots --dir "$restored_dir"
+              mkdir -p outputs/snapshots
+              cp -a --update=none "$restored_dir/." outputs/snapshots/
+              echo "Restored watchdog snapshots from run $previous_run."
               exit 0
             fi
           fi
