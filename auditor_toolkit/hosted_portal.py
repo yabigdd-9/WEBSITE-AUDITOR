@@ -205,7 +205,8 @@ def create_hosted_app(*, config=None, store=None):
     app.add_api_route(LOGIN_PATH, owner.login, methods=["POST"])
     app.add_api_route("/api/session", owner.session_info, methods=["GET"])
     app.add_api_route("/logout", owner.logout, methods=["POST"])
-    attach_pipeline(app, store, owner.session, owner.csrf)
+    archive_root = os.environ.get("WA_PORTAL_REPORT_ARCHIVE_ROOT") or None
+    attach_pipeline(app, store, owner.session, owner.csrf, archive_root=archive_root)
 
     @app.get("/")
     def home(request: Request):
