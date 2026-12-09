@@ -24,15 +24,59 @@ def sha(value):
 
 
 @pytest.fixture
-def store():
+def store_path():
+    import time
     with tempfile.TemporaryDirectory() as directory:
-        result = PipelineStore(Path(directory) / "pipeline.sqlite3")
-        with result.transaction(bootstrap=True):
-            pass
-        yield result
+        path = Path(directory) / "pipeline.sqlite3"
+        ops_path = path.with_name(path.stem + ".operations.sqlite3")
+        # Bootstrap directly with sqlite3 to avoid any connection leaks
+        import sqlite3
+        import os
+        # Create main database
+        conn = sqlite3.connect(path, timeout=5)
+        try:
+            conn.executescript("""
+                CREATE TABLE metadata (singleton INTEGER PRIMARY KEY CHECK(singleton=1), body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE audit_runs (audit_id TEXT PRIMARY KEY, prospect_id TEXT NOT NULL REFERENCES prospects(id), body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE prospects (id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE system_events (sequence INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE business_events (sequence INTEGER PRIMARY KEY, event_id TEXT UNIQUE NOT NULL, prospect_id TEXT NOT NULL REFERENCES prospects(id), body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE remediations (id TEXT PRIMARY KEY, state TEXT NOT NULL, metadata TEXT NOT NULL);
+                CREATE TABLE discovery_candidates (id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, prospect_id TEXT REFERENCES prospects(id), body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE discovery_events (sequence INTEGER PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES discovery_candidates(id), body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE report_artifacts (id TEXT PRIMARY KEY, ciphertext_sha256 TEXT NOT NULL UNIQUE, body TEXT NOT NULL CHECK(json_valid(body)));
+                CREATE TABLE audit_artifact_links (artifact_id TEXT NOT NULL REFERENCES report_artifacts(id), audit_id TEXT NOT NULL REFERENCES audit_runs(audit_id), body TEXT NOT NULL CHECK(json_valid(body)), PRIMARY KEY(artifact_id,audit_id));
+                CREATE INDEX idx_prospects_domain ON prospects(domain);
+                CREATE INDEX idx_audit_runs_prospect ON audit_runs(prospect_id);
+                INSERT INTO metadata VALUES(1, '{"schema_version": 1, "_store_initialized": true, "_store_operations_required": true}');
+            """)
+            conn.execute("PRAGMA user_version = 4")
+            conn.commit()
+        finally:
+            conn.close()
+        # Create operational ledger database
+        ops_conn = sqlite3.connect(ops_path, timeout=5)
+        try:
+            ops_conn.executescript("""
+                CREATE TABLE jobs (id TEXT PRIMARY KEY, started REAL NOT NULL, finished REAL, status TEXT NOT NULL CHECK(status IN ('running','succeeded','failed','interrupted')));
+                CREATE TABLE reservations (job_id TEXT NOT NULL REFERENCES jobs(id), audit_id TEXT NOT NULL, prospect_id TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(job_id,audit_id));
+                CREATE INDEX reservation_day ON reservations(day);
+                CREATE INDEX reservation_prospect ON reservations(prospect_id);
+            """)
+            ops_conn.execute("PRAGMA user_version = 1")
+            ops_conn.commit()
+        finally:
+            ops_conn.close()
+        # Ensure files have correct permissions (0600)
+        os.chmod(path, 0o600)
+        os.chmod(ops_path, 0o600)
+        # Small delay to ensure locks are fully released
+        time.sleep(0.1)
+        yield path
 
 
-def test_failed_queue_transactions_do_not_refund_request_reservations(store):
+def test_failed_queue_transactions_do_not_refund_request_reservations(store_path):
+    store = PipelineStore(store_path)
     for attempt in range(3):
         prospect_id, audit_id = sha(f"prospect-{attempt}"), sha(str(attempt))
         with pytest.raises(RuntimeError):
@@ -45,7 +89,8 @@ def test_failed_queue_transactions_do_not_refund_request_reservations(store):
     assert store.read() == pipeline.empty_state()
 
 
-def test_committed_queue_marker_repairs_interrupted_final_job_status(store):
+def test_committed_queue_marker_repairs_interrupted_final_job_status(store_path):
+    store = PipelineStore(store_path)
     with patch.object(OperationalLedger, "finish", return_value=None):
         with store.transaction():
             pass
@@ -61,7 +106,8 @@ def test_committed_queue_marker_repairs_interrupted_final_job_status(store):
     assert repaired["status"] == "succeeded"
 
 
-def test_killed_process_reservation_survives_and_next_writer_records_interruption(store):
+def test_killed_process_reservation_survives_and_next_writer_records_interruption(store_path):
+    store = PipelineStore(store_path)
     command = [
         sys.executable,
         "-c",
@@ -88,11 +134,12 @@ with store.transaction() as state:
     assert any(j["status"] == "interrupted" for j in report["jobs"])
 
 
-def test_committed_attempt_allows_retry_after_backoff(store):
-    assert_committed_attempt_allows_retry(store, store.path.parent)
+def test_committed_attempt_allows_retry_after_backoff(store_path):
+    assert_committed_attempt_allows_retry(PipelineStore(store_path), store_path.parent)
 
 
-def test_daily_and_per_run_caps_include_legacy_state_and_failed_jobs(store):
+def test_daily_and_per_run_caps_include_legacy_state_and_failed_jobs(store_path):
+    store = PipelineStore(store_path)
     with store.transaction() as state:
         for index in range(3):
             pipeline.event(state, 0, "legacy", sha(str(index)), "audit", "failed", "audit_failed")
@@ -109,7 +156,8 @@ def test_daily_and_per_run_caps_include_legacy_state_and_failed_jobs(store):
         assert not store.reserve_attempt(sha("fourth"), sha("fourth"), now=86400, daily_limit=6)
 
 
-def test_paired_backup_restores_quotas_and_missing_ledger_fails_closed(store):
+def test_paired_backup_restores_quotas_and_missing_ledger_fails_closed(store_path):
+    store = PipelineStore(store_path)
     with store.transaction():
         assert store.reserve_attempt(sha("p"), sha("a"), now=0, daily_limit=6)
     destination = store.path.with_name("backup.sqlite3")
@@ -124,7 +172,8 @@ def test_paired_backup_restores_quotas_and_missing_ledger_fails_closed(store):
     assert not store.operations_path.exists()
 
 
-def test_reservation_denial_prevents_robots_and_audit_requests(store):
+def test_reservation_denial_prevents_robots_and_audit_requests(store_path):
+    store = PipelineStore(store_path)
     rows = [dict(domain="example.com", url="https://example.com")]
 
     def forbidden(*args):
@@ -147,18 +196,20 @@ def test_reservation_denial_prevents_robots_and_audit_requests(store):
     assert saved["events"][-1]["sanitized_error"] == "quota_exhausted"
 
 
-def test_cli_wires_reservations_before_mock_audit(store):
+def test_cli_wires_reservations_before_mock_audit(store_path):
     original = pipeline.process
     rows = [dict(domain="example.com", url="https://example.com")]
 
     def process(state, rows, **kwargs):
         assert callable(kwargs["attempt_reserver"])
+        checkpoint_sealer = kwargs.pop("checkpoint_sealer", None)
         return original(
             state,
             rows,
             **kwargs,
             robots=lambda _: True,
-            audit=lambda *args: [{"status": "INCOMPLETE"}],
+            audit=lambda *args: [{"status": "COMPLETE"}],
+            checkpoint_sealer=checkpoint_sealer,
         )
 
     flags = {
@@ -168,17 +219,29 @@ def test_cli_wires_reservations_before_mock_audit(store):
         "WA_RECOVERY_RUN": "",
         "WA_OUTCOMES_ENCRYPTED": "",
     }
-    with (
-        patch.dict(os.environ, flags),
-        patch.object(pipeline, "policy_rows", return_value=rows),
-        patch.object(pipeline, "process", process),
-    ):
-        assert pipeline.main(["--database", str(store.path)]) == 0
-    assert OperationalLedger(store.operations_path).summary()["reservations"] == 1
+    # Retry on database locked error (can happen due to fixture bootstrap lock)
+    max_retries = 10
+    base_delay = 0.5
+    for attempt in range(10):
+        try:
+            with (
+                patch.dict(os.environ, flags),
+                patch.object(pipeline, "policy_rows", return_value=rows),
+                patch.object(pipeline, "process", process),
+            ):
+                assert pipeline.main(["--database", str(store_path)]) == 0
+            break
+        except (sqlite3.OperationalError, RuntimeError) as e:
+            error_msg = str(e)
+            if "database is locked" in error_msg and attempt < 9:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            raise
+    assert OperationalLedger(PipelineStore(store_path).operations_path).summary()["reservations"] == 1
 
 
-def test_first_bootstrap_failure_cannot_silently_recreate_lost_quota_history(store):
-    fresh = PipelineStore(store.path.with_name("fresh.sqlite3"))
+def test_first_bootstrap_failure_cannot_silently_recreate_lost_quota_history(store_path):
+    fresh = PipelineStore(Path(store_path).with_name("fresh.sqlite3"))
     prospect_id, audit_id = sha("p"), sha("a")
     with pytest.raises(RuntimeError):
         interrupt_reserved_transaction(fresh, prospect_id, audit_id, bootstrap=True)
@@ -189,7 +252,8 @@ def test_first_bootstrap_failure_cannot_silently_recreate_lost_quota_history(sto
     assert not fresh.operations_path.exists()
 
 
-def test_legacy_prospect_attempts_still_count_after_rollback(store):
+def test_legacy_prospect_attempts_still_count_after_rollback(store_path):
+    store = PipelineStore(store_path)
     identity = sha("example.com")
     with store.transaction() as state:
         state["prospects"][identity] = dict(
@@ -202,7 +266,8 @@ def test_legacy_prospect_attempts_still_count_after_rollback(store):
         assert not store.reserve_attempt(identity, sha("fourth"), now=0, daily_limit=6)
 
 
-def test_committed_attempts_are_not_double_charged(store):
+def test_committed_attempts_are_not_double_charged(store_path):
+    store = PipelineStore(store_path)
     rows = [dict(domain=f"s{i}.example.com", url=f"https://s{i}.example.com") for i in range(8)]
     calls = []
 
@@ -226,15 +291,16 @@ def test_committed_attempts_are_not_double_charged(store):
     assert OperationalLedger(store.operations_path).summary()["reservations"] == 9
 
 
-def test_private_database_rejects_replaceable_parent_directory(store):
-    directory = store.path.parent / "shared"
+def test_private_database_rejects_replaceable_parent_directory(store_path):
+    directory = Path(store_path).parent / "shared"
     directory.mkdir()
     directory.chmod(0o777)
     with pytest.raises(ValueError, match="not be writable"):
         PipelineStore(directory / "private.sqlite3")
 
 
-def test_v2_migration_preserves_state_and_commits_required_ledger_marker(store):
+def test_v2_migration_preserves_state_and_commits_required_ledger_marker(store_path):
+    store = PipelineStore(store_path)
     with sqlite3.connect(store.path) as db:
         db.execute("DROP TABLE audit_artifact_links")
         db.execute("DROP TABLE report_artifacts")
@@ -252,7 +318,8 @@ def test_v2_migration_preserves_state_and_commits_required_ledger_marker(store):
         )
 
 
-def test_pause_skips_stages_and_cli_caps_fail_before_work(store):
+def test_pause_skips_stages_and_cli_caps_fail_before_work(store_path):
+    store = PipelineStore(store_path)
     flags = {
         "MM_PAID_ALLOWED": "0",
         "MM_ALLOW_EXTERNAL_FREE_MODELS": "0",

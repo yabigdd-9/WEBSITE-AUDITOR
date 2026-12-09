@@ -73,7 +73,7 @@ class PipelineViews:
         }
         cards = "".join(
             (
-                f"<article><strong>{report[key]}</strong><br>{label}</article>"
+                f"<article><strong>{report.get(key, 0)}</strong><br>{label}</article>"
                 for key, label in labels.items()
             )
         )
