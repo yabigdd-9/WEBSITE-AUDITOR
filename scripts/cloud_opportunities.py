@@ -15,8 +15,6 @@ from auditor_toolkit.quote import EFFORT_HOURS, calculate_quote
 from auditor_toolkit.remediation import DEFAULT_CLASS, classify
 from auditor_toolkit.scoring_opportunity import (
     get_opportunity_strategy,
-    list_opportunity_strategies,
-    register_opportunity_strategy,
 )
 
 import hashlib

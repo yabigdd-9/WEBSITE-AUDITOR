@@ -361,8 +361,8 @@ class PipelineStore:
         Competing workers fail before performing requests. Crash rolls back the
         transaction; no claim of exactly-once HTTP fetching is made.
         """
-        import time
         import random
+        import time
 
         max_retries = 5
         base_delay = 0.1

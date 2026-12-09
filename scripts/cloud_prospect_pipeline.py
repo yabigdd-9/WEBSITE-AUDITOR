@@ -554,7 +554,7 @@ def main(argv=None):
             with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
                 stream.write("## Durable draft pipeline\n\n```json\n" + summary + "\n```\n")
         return 0
-    except Exception as e:
+    except Exception:
         import traceback
         traceback.print_exc()
         print("Pipeline blocked; inspect configuration privately. No raw errors logged.")
