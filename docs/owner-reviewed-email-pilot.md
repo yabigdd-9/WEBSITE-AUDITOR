@@ -6,6 +6,25 @@ mode, prospect discovery, paid model calls, or legacy sender change. It requires
 an interactive terminal and a Gmail app password entered privately when sending.
 Do not put credentials, messages, permission evidence or the send ledger in Git.
 
+## Test the Catalyx inbox first
+
+This test sends a fixed, noncommercial message only to the Catalyx inbox.
+It needs neither a prospect record nor permission evidence. Use a fresh,
+dedicated self-test ledger so the test does not count as customer outreach.
+
+```sh
+PRIVATE="$HOME/.website-auditor-private"
+mkdir -p -m 700 "$PRIVATE"
+python -m scripts.send_reviewed_outreach --ledger "$PRIVATE/self-test.sqlite3" --init-ledger
+python -m scripts.send_reviewed_outreach --ledger "$PRIVATE/self-test.sqlite3" --self-test
+```
+
+Confirm the exact message when prompted. Enter the Catalyx [Google app password](https://support.google.com/accounts/answer/185833)
+only into the hidden Terminal prompt, never into chat or GitHub. Verify the
+message in Catalyx Gmail and do not rerun an uncertain attempt.
+
+## Review and release a customer email
+
 Use one owner-only directory (mode 700) and files (mode 600). Use the existing
 private prospect record containing its current proposal and version history,
 a plain-text message, and a private note documenting permission to email this

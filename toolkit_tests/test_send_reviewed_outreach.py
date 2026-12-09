@@ -215,3 +215,25 @@ def test_send_command_rechecks_optout_after_prompt(tmp_path, approved):
             == 2
         )
         submit.assert_not_called()
+
+
+def test_self_test_only_sends_to_sender(tmp_path):
+    path = tmp_path / "self-test-ledger"
+    pilot.init_ledger(path)
+    envelope = pilot.self_test_envelope()
+    with (
+        patch.object(pilot.sys.stdin, "isatty", return_value=True),
+        patch.object(pilot.sys.stdout, "isatty", return_value=True),
+        patch("builtins.input", return_value=f"SEND {envelope.confirmation}"),
+        patch.object(pilot, "getpass", return_value="fixture-only"),
+        patch.object(pilot, "gmail_submit") as submit,
+    ):
+        args = ["--ledger", str(path), "--self-test"]
+        with pytest.raises(SystemExit, match="2"):
+            pilot.main([*args, "--to", "other@example.com"])
+        submit.assert_not_called()
+        assert pilot.main(args) == 0
+        submit.assert_called_once_with(envelope, "fixture-only")
+        assert envelope.address == pilot.SENDER
+        assert pilot.main(args) == 2
+        assert submit.call_count == 1

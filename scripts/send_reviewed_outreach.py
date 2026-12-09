@@ -214,12 +214,49 @@ def show(envelope):
     print(f"From: {SENDER}\nTo: {envelope.address}\nSubject: {envelope.subject}\n\n{envelope.body}")
 
 
+def self_test_envelope():
+    """Provide a fixed, noncommercial message to the configured sender only."""
+    body = "This is a Website Auditor Gmail delivery test. No action needed."
+    subject = "Website Auditor inbox self-test"
+    return Envelope(
+        SENDER,
+        subject,
+        body,
+        hashlib.sha256(SENDER.encode("ascii")).hexdigest(),
+        digest(
+            {
+                "purpose": "inbox-self-test",
+                "from": SENDER,
+                "to": SENDER,
+                "subject": subject,
+                "body": body,
+            }
+        ),
+    )
+
+
+def release(envelope, path, recheck):
+    typed = input(f"Type SEND {envelope.confirmation} to release this exact message: ")
+    if not hmac.compare_digest(typed.encode(), f"SEND {envelope.confirmation}".encode()):
+        raise ValueError("Exact confirmation did not match")
+    password = "".join(getpass("Gmail app password (hidden): ").split())
+    if not password:
+        raise ValueError("A Gmail app password is required")
+    if recheck() != envelope:
+        raise ValueError("Approved message changed after preview")
+    submit_once(envelope, path, now=time.time(), submit=lambda item: gmail_submit(item, password))
+    print("Gmail accepted one message.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--init-ledger", action="store_true")
     mode.add_argument("--approve", action="store_true")
+    mode.add_argument(
+        "--self-test", action="store_true", help="Send a fixed test to the Catalyx inbox"
+    )
     mode.add_argument("--send", action="store_true")
     parser.add_argument("--prospect", type=Path, help="Private approved prospect JSON")
     parser.add_argument("--version", help="Exact approved outreach version")
@@ -233,8 +270,26 @@ def main(argv=None):
             init_ledger(args.ledger)
             print("Initialized owner-only pilot ledger.")
             return 0
-        if (args.send or args.approve) and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if (args.send or args.approve or args.self_test) and not (
+            sys.stdin.isatty() and sys.stdout.isatty()
+        ):
             raise ValueError("Approval and live send require an interactive owner terminal")
+        if args.self_test:
+            if any(
+                (
+                    args.prospect,
+                    args.version,
+                    args.to,
+                    args.subject,
+                    args.body_file,
+                    args.consent_evidence,
+                )
+            ):
+                parser.error("--self-test takes only --ledger and cannot target any other inbox")
+            envelope = self_test_envelope()
+            show(envelope)
+            release(envelope, args.ledger, self_test_envelope)
+            return 0
         if args.approve:
             if not all(
                 (args.prospect, args.to, args.subject, args.body_file, args.consent_evidence)
@@ -261,18 +316,7 @@ def main(argv=None):
         if not args.send:
             print("\nPreview only. Nothing sent.")
             return 0
-        typed = input(f"Type SEND {envelope.confirmation} to release this exact message: ")
-        if not hmac.compare_digest(typed.encode(), f"SEND {envelope.confirmation}".encode()):
-            raise ValueError("Exact confirmation did not match")
-        password = "".join(getpass("Gmail app password (hidden): ").split())
-        if not password:
-            raise ValueError("A Gmail app password is required")
-        if check() != envelope:
-            raise ValueError("Approved message changed after preview")
-        submit_once(
-            envelope, args.ledger, now=time.time(), submit=lambda item: gmail_submit(item, password)
-        )
-        print("Gmail accepted one message.")
+        release(envelope, args.ledger, check)
         return 0
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, RuntimeError, EOFError) as exc:
         message = (
