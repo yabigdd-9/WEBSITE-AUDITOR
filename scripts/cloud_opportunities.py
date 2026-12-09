@@ -7,6 +7,7 @@ dimensions. Scores are review priorities, never predictions of buying intent.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -16,8 +17,6 @@ from auditor_toolkit.remediation import DEFAULT_CLASS, classify
 from auditor_toolkit.scoring_opportunity import (
     get_opportunity_strategy,
 )
-
-import hashlib
 
 
 def digest(document):
