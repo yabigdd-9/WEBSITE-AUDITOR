@@ -15,8 +15,6 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from playwright._impl._errors import Error as PlaywrightError
-
 from .common import validate_url
 
 # Finite-state machine states, ordered by expected traversal.
@@ -88,6 +86,13 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
     """
     if not enabled:
         return {"status": "skipped", "reason": "Disabled in selected audit profile", "evidence": {}}
+
+    # Lazy import to avoid mandatory playwright dependency for non-browser runs.
+    try:
+        from playwright._impl._errors import Error as PlaywrightError
+    except ImportError:
+        PlaywrightError = Exception  # Fallback; function will fail later with clear error
+
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence = {
