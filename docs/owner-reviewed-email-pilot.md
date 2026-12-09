@@ -23,6 +23,11 @@ Confirm the exact message when prompted. Enter the Catalyx [Google app password]
 only into the hidden Terminal prompt, never into chat or GitHub. Verify the
 message in Catalyx Gmail and do not rerun an uncertain attempt.
 
+On a Mac with the existing `catalyx_gmail_app_pw` Keychain entry, add
+`--use-keychain` to the self-test (or reviewed send) command. macOS may ask
+you to allow access. Nothing is read until after exact confirmation. If the
+entry isn't available, omit the flag and use the hidden prompt.
+
 ## Review and release a customer email
 
 Use one owner-only directory (mode 700) and files (mode 600). Use the existing

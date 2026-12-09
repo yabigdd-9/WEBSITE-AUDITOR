@@ -237,3 +237,39 @@ def test_self_test_only_sends_to_sender(tmp_path):
         assert envelope.address == pilot.SENDER
         assert pilot.main(args) == 2
         assert submit.call_count == 1
+
+
+def test_explicit_keychain_option_uses_only_the_catalyx_item():
+    result = SimpleNamespace(returncode=0, stdout="fixture-only\n")
+    with (
+        patch.object(pilot.sys, "platform", "darwin"),
+        patch.object(pilot.subprocess, "run", return_value=result) as run,
+    ):
+        assert pilot.keychain_password().strip() == "fixture-only"
+    assert run.call_args.args == (
+        [
+            "/usr/bin/security",
+            "find-generic-password",
+            "-a",
+            pilot.SENDER,
+            "-s",
+            "catalyx_gmail_app_pw",
+            "-w",
+        ],
+    )
+    assert run.call_args.kwargs["capture_output"] is True
+
+
+def test_keychain_access_cannot_happen_before_exact_confirmation(tmp_path):
+    with (
+        patch("builtins.input", return_value="wrong confirmation"),
+        patch.object(pilot, "keychain_password") as keychain,
+    ):
+        with pytest.raises(ValueError, match="Exact confirmation"):
+            pilot.release(
+                pilot.self_test_envelope(),
+                tmp_path / "ledger",
+                pilot.self_test_envelope,
+                use_keychain=True,
+            )
+        keychain.assert_not_called()

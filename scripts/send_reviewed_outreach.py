@@ -12,6 +12,7 @@ import smtplib
 import sqlite3
 import ssl
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -235,11 +236,38 @@ def self_test_envelope():
     )
 
 
-def release(envelope, path, recheck):
+def keychain_password():
+    """Read only the existing Catalyx item, with macOS enforcing Keychain access."""
+    if sys.platform != "darwin":
+        raise ValueError("Keychain is only available on macOS; omit --use-keychain")
+    result = subprocess.run(
+        [
+            "/usr/bin/security",
+            "find-generic-password",
+            "-a",
+            SENDER,
+            "-s",
+            "catalyx_gmail_app_pw",
+            "-w",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        raise ValueError(
+            "Catalyx Keychain item not available; omit --use-keychain for a hidden prompt"
+        )
+    return result.stdout
+
+
+def release(envelope, path, recheck, *, use_keychain=False):
     typed = input(f"Type SEND {envelope.confirmation} to release this exact message: ")
     if not hmac.compare_digest(typed.encode(), f"SEND {envelope.confirmation}".encode()):
         raise ValueError("Exact confirmation did not match")
-    password = "".join(getpass("Gmail app password (hidden): ").split())
+    raw_password = keychain_password() if use_keychain else getpass("Gmail app password (hidden): ")
+    password = "".join(raw_password.split())
     if not password:
         raise ValueError("A Gmail app password is required")
     if recheck() != envelope:
@@ -264,7 +292,12 @@ def main(argv=None):
     parser.add_argument("--subject")
     parser.add_argument("--body-file", type=Path)
     parser.add_argument("--consent-evidence", type=Path)
+    parser.add_argument(
+        "--use-keychain", action="store_true", help="Use the existing Catalyx macOS Keychain item"
+    )
     args = parser.parse_args(argv)
+    if args.use_keychain and not (args.send or args.self_test):
+        parser.error("--use-keychain requires --send or --self-test")
     try:
         if args.init_ledger:
             init_ledger(args.ledger)
@@ -288,7 +321,7 @@ def main(argv=None):
                 parser.error("--self-test takes only --ledger and cannot target any other inbox")
             envelope = self_test_envelope()
             show(envelope)
-            release(envelope, args.ledger, self_test_envelope)
+            release(envelope, args.ledger, self_test_envelope, use_keychain=args.use_keychain)
             return 0
         if args.approve:
             if not all(
@@ -316,9 +349,18 @@ def main(argv=None):
         if not args.send:
             print("\nPreview only. Nothing sent.")
             return 0
-        release(envelope, args.ledger, check)
+        release(envelope, args.ledger, check, use_keychain=args.use_keychain)
         return 0
-    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, RuntimeError, EOFError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        sqlite3.Error,
+        RuntimeError,
+        EOFError,
+        subprocess.TimeoutExpired,
+    ) as exc:
         message = (
             str(exc)
             if type(exc) in (ValueError, RuntimeError)
