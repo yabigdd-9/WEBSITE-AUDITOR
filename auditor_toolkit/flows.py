@@ -87,12 +87,6 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
     if not enabled:
         return {"status": "skipped", "reason": "Disabled in selected audit profile", "evidence": {}}
 
-    # Lazy import to avoid mandatory playwright dependency for non-browser runs.
-    try:
-        from playwright._impl._errors import Error as PlaywrightError
-    except ImportError:
-        PlaywrightError = Exception  # Fallback; function will fail later with clear error
-
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence = {
@@ -160,7 +154,7 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
                         if locator.count() and locator.is_visible():
                             cta = (selector, locator)
                             break
-                    except (TimeoutError, PlaywrightError):
+                    except Exception:
                         continue
                 if cta is None:
                     evidence["outcome"] = {
@@ -183,7 +177,7 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
                     page.wait_for_load_state("domcontentloaded", timeout=10_000)
                     page.wait_for_timeout(400)
                     record("CTA_ACTIVATED", {"landed_url": page.url}, "flow-2-activated.png")
-                except (TimeoutError, PlaywrightError) as exc:
+                except Exception as exc:
                     evidence["steps"].append(
                         {"state": "CTA_ACTIVATED", "at": _now(), "failed": True, "reason": str(exc)[:300]}
                     )
@@ -203,7 +197,7 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
                         if locator.count() and locator.is_visible():
                             form = (form_selector, locator)
                             break
-                    except (TimeoutError, PlaywrightError):
+                    except Exception:
                         continue
                 if form is None:
                     # Phone/mailto fallbacks still count as a conversion path.
@@ -265,7 +259,7 @@ def run_flow_probe(url, output_dir, enabled=True, allow_private=False):
                             )
                             validation = {"tested": True, **validity}
                             probe.fill("", timeout=_STEP_TIMEOUT_MS)
-                    except (TimeoutError, PlaywrightError) as exc:
+                    except Exception as exc:
                         validation = {"tested": False, "reason": str(exc)[:200]}
                 record("CLIENT_VALIDATION_WORKS", validation, "flow-5-validation.png")
 

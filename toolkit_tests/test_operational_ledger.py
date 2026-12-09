@@ -25,13 +25,13 @@ def sha(value):
 
 @pytest.fixture
 def store_path():
+    import os
+    import sqlite3
     import time
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "pipeline.sqlite3"
         ops_path = path.with_name(path.stem + ".operations.sqlite3")
         # Bootstrap directly with sqlite3 to avoid any connection leaks
-        import sqlite3
-        import os
         # Create main database
         conn = sqlite3.connect(path, timeout=5)
         try:
@@ -219,9 +219,7 @@ def test_cli_wires_reservations_before_mock_audit(store_path):
         "WA_RECOVERY_RUN": "",
         "WA_OUTCOMES_ENCRYPTED": "",
     }
-    # Retry on database locked error (can happen due to fixture bootstrap lock)
-    max_retries = 10
-    base_delay = 0.5
+    import time
     for attempt in range(10):
         try:
             with (
