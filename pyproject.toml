@@ -24,6 +24,7 @@ dependencies = [
   "prometheus-client>=0.20",
   "opentelemetry-exporter-otlp>=1.45,<2",
   "tldextract>=5.1,<6",
+  "textstat>=0.7,<1",
 ]
 
 [project.scripts]
