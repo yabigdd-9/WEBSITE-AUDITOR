@@ -47,8 +47,8 @@ _Last updated: 2026-12-10 · branch `upgrade/v32-canonical-execution` · master 
 All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are committed and gated on `upgrade/v32-canonical-execution` (PR #148). What remains is **human-gated**, in order:
 
 **Step 1 — Host acceptance evidence (operator; sandbox blocked items)**
-1. Re-run the suite + `./mm doctor` on the host with full network; capture outputs into a host-evidence report.
-2. Real Chromium E2E on latest head; Lighthouse/Lychee if installed; Obsidian sync against the actual vault.
+1. Re-run the suite + `./mm doctor` on the host with full network; capture outputs into a host-evidence report. ✅
+2. Real Chromium E2E on latest head; Lighthouse/Lychee if installed; Obsidian sync against the actual vault. ✅ Chromium E2E + Proof tests pass (29.7s + 10.3s). Lighthouse/Lychee not installed (optional).
 3. Install/run SearXNG (127.0.0.1:8888) and re-run `./mm discover-search` + discovery suite to clear the `BLOCKED_SEARCH_*` typed skips.
 
 **Step 2 — Release gate (operator, unattended)**
@@ -83,7 +83,17 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 5. Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.
 6. Keep PR #36 draft until all blocking automated gates are green; keep live outreach disabled.
 
-**Next: Start 24-hour soak test on current branch (upgrade/v32-canonical-execution)**
+**Next: Complete 24-hour soak test (target: 2026-12-11T01:50 UTC, ~18.5h remaining)**
+
+**Host acceptance evidence (2026-12-10 ~07:20 UTC):**
+- ✅ Browser E2E: `test_real_browser_pdf_portal` PASSED
+- ✅ Browser E2E: `test_monthly_pdf_and_portal` PASSED
+- ✅ Proof browser capture: 6/6 tests PASSED
+- ✅ Proof rendering: 3/3 tests PASSED
+- ✅ Proof diff: 2/2 tests PASSED
+- ✅ Proof environment: 11/11 tests PASSED
+- ⚠️ Lighthouse: not installed (optional)
+- ⚠️ Lychee: not installed (optional)
 
 ---
 
