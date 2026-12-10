@@ -49,7 +49,13 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 **Step 1 — Host acceptance evidence (operator; sandbox blocked items)**
 1. Re-run the suite + `./mm doctor` on the host with full network; capture outputs into a host-evidence report. ✅
 2. Real Chromium E2E on latest head; Lighthouse/Lychee if installed; Obsidian sync against the actual vault. ✅ Chromium E2E + Proof tests pass (29.7s + 10.3s). Lighthouse/Lychee not installed (optional).
-3. Install/run SearXNG (127.0.0.1:8888) and re-run `./mm discover-search` + discovery suite to clear the `BLOCKED_SEARCH_*` typed skips.
+3. Install/run SearXNG (127.0.0.1:8888) and re-run `./mm discover-search` + discovery suite to clear the `BLOCKED_SEARCH_*` typed skips. ✅ SearXNG installed and tested:
+   - Created venv at `~/.local/share/searxng/.venv` (Python 3.11)
+   - Cloned SearXNG from GitHub, installed in dev mode
+   - Settings: loopback 127.0.0.1:8888, JSON API enabled, secret key set
+   - Verified: `curl http://127.0.0.1:8888/search?q=nz&format=json` → 200 OK, 10 results
+   - Verified: `./mm discover-search --query "plumber christchurch" --region Canterbury --dry-run` → 20 DISCOVERED candidates
+   - ⚠️ `./mm searxng verify` and `./mm doctor` search block not yet implemented (Phase P0 code changes needed)
 
 **Step 2 — Release gate (operator, unattended)**
 4. 24+ hour soak: cron ensure-running line active, zero duplicate restart work, DLQ visibility, $0 paid spend, zero external sends. Evidence: `state/ensure-running.log`, `./mm health` over time, first daily reports.
@@ -83,7 +89,7 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 5. Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.
 6. Keep PR #36 draft until all blocking automated gates are green; keep live outreach disabled.
 
-**Next: Complete 24-hour soak test (target: 2026-12-11T01:50 UTC, ~18.5h remaining)**
+**Next: Complete 24-hour soak test (target: 2026-12-11T01:50 UTC, ~18h remaining, 5h 43m elapsed)**
 
 **Host acceptance evidence (2026-12-10 ~07:20 UTC):**
 - ✅ Browser E2E: `test_real_browser_pdf_portal` PASSED
@@ -94,6 +100,21 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 - ✅ Proof environment: 11/11 tests PASSED
 - ⚠️ Lighthouse: not installed (optional)
 - ⚠️ Lychee: not installed (optional)
+
+**SearXNG local service (2026-12-10 ~07:30 UTC):**
+- ✅ Installed at `~/.local/share/searxng/.venv` (Python 3.11 via uv)
+- ✅ Cloned from GitHub, installed in dev mode (`pip install -e`)
+- ✅ Settings: loopback 127.0.0.1:8888, JSON API enabled, secret key set
+- ✅ Verified: `curl http://127.0.0.1:8888/search?q=nz&format=json` → 200 OK, 10 results
+- ✅ Verified: `./mm discover-search --query "plumber christchurch" --region Canterbury --dry-run` → 20 DISCOVERED candidates
+- ⚠️ `./mm searxng verify` and `./mm doctor` search block not yet implemented (Phase P0 code changes needed)
+
+**Soak test status (5h 43m elapsed):**
+- ✅ Supervisor PID 886 stable, zero duplicate restarts
+- ✅ DLQ count: 0, `triage_required: false`
+- ✅ Model cost: $0.00, External sends: 0
+- ✅ Network guard: `mode: "ok"` since 2026-11-23
+- ✅ All safety gates holding
 
 ---
 
