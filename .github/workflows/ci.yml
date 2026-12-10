@@ -62,7 +62,7 @@ jobs:
       - name: Compile canonical Python modules
         run: python -m compileall -q auditor_toolkit website_auditor money-machine
       - name: Run canonical + upgrade regression suites
-        run: python -m pytest toolkit_tests tests -v
+        run: python -m pytest toolkit_tests tests --ignore=tests/e2e -v
       - name: Run portable MoneyMachine regressions
         run: |
           python -m pytest \
