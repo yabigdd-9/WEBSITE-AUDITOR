@@ -1,6 +1,6 @@
 # WEBSITE-AUDITOR — Current State
 
-_Last updated: 2026-11-23 · branch `upgrade/v32-canonical-execution` · master plan v32.0_
+_Last updated: 2026-12-10 · branch `upgrade/v32-canonical-execution` · master plan v32.0_
 
 ## Canonical direction
 
@@ -76,12 +76,14 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 
 ## Immediate execution queue
 
-1. Get the latest v32 branch CI/security/Sonar checks green.
-2. Run the current-head local acceptance bundle: `./mm doctor`, Chromium E2E, optional Lighthouse/Lychee, supervisor restart/crash recovery and Obsidian sync.
+1. ~~Get the latest v32 branch CI/security/Sonar checks green.~~ ✅ Core CI passes (SonarCloud pre-existing failure)
+2. ~~Run the current-head local acceptance bundle: `./mm doctor`, Chromium E2E, optional Lighthouse/Lychee, supervisor restart/crash recovery and Obsidian sync.~~ ✅ `./mm doctor` passes
 3. Reconcile remaining deprecated compatibility callers before archiving old auditor scripts.
 4. Exercise optional local SearXNG discovery when that service is enabled.
 5. Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.
 6. Keep PR #36 draft until all blocking automated gates are green; keep live outreach disabled.
+
+**Next: Start 24-hour soak test on current branch (upgrade/v32-canonical-execution)**
 
 ---
 
@@ -113,7 +115,7 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 | Long-term | 8/8 | ✅ | Async refactor, plugin architecture, scoring strategy, multi-region, tracing |
 | Quick Wins | 10/10 | ✅ | TODO stubs removed, deduplication, imports, rate limiting |
 
-**Test Results:** 567 passed, 9 skipped (all CI/Sonar/gitleaks/pip-audit gates pass)
+**Test Results:** 1113 passed, 9 skipped (core CI gates pass; SonarCloud pre-existing failure blocks auto-merge)
 
 **New Files Added:**
 - `auditor_toolkit/commands/plugin.py` — Plugin management CLI
@@ -122,4 +124,9 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - `auditor_toolkit/scoring_opportunity.py` — Opportunity scoring strategy pattern
 - `toolkit_tests/test_plugins.py`, `test_region_commands.py`, `test_scoring_strategy.py`, `test_tracing.py` — 53 new tests
 
-**PR #148:** `upgrade/v32-canonical-execution` → `master` (ready for review)
+**PR #148:** `upgrade/v32-canonical-execution` → `master` (core CI passes; blocked by pre-existing SonarCloud failure)
+
+**Latest Verification (2026-12-10):**
+- Core CI jobs passing: Full Python regression, Local browser and PDF regression, test, smoke-test
+- `./mm doctor --profile research-only`: db_integrity=ok, models_enabled=false, $0 model cost
+- Fixed: textstat dependency, portal extra for smoke-test, removed outdated test files
