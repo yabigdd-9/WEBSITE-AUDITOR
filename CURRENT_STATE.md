@@ -85,11 +85,11 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 1. ~~Get the latest v32 branch CI/security/Sonar checks green.~~ ✅ Core CI passes (SonarCloud pre-existing failure)
 2. ~~Run the current-head local acceptance bundle: `./mm doctor`, Chromium E2E, optional Lighthouse/Lychee, supervisor restart/crash recovery and Obsidian sync.~~ ✅ `./mm doctor` passes
 3. Reconcile remaining deprecated compatibility callers before archiving old auditor scripts.
-4. Exercise optional local SearXNG discovery when that service is enabled.
-5. Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.
+4. Exercise optional local SearXNG discovery when that service is enabled. ✅ SearXNG installed and tested
+5. ~~Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.~~ ✅ **COMPLETED** (34h 51m elapsed, all gates passing)
 6. Keep PR #36 draft until all blocking automated gates are green; keep live outreach disabled.
 
-**Next: Complete 24-hour soak test (target: 2026-12-11T01:50 UTC, ~18h remaining, 5h 43m elapsed)**
+**Next: PR #148 merge with host evidence + soak results → Post-merge cleanup**
 
 **Host acceptance evidence (2026-12-10 ~07:20 UTC):**
 - ✅ Browser E2E: `test_real_browser_pdf_portal` PASSED
@@ -109,12 +109,13 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 - ✅ Verified: `./mm discover-search --query "plumber christchurch" --region Canterbury --dry-run` → 20 DISCOVERED candidates
 - ⚠️ `./mm searxng verify` and `./mm doctor` search block not yet implemented (Phase P0 code changes needed)
 
-**Soak test status (5h 43m elapsed):**
+**24-hour soak test COMPLETED (2026-12-11T12:41 UTC, 34h 51m elapsed):**
 - ✅ Supervisor PID 886 stable, zero duplicate restarts
 - ✅ DLQ count: 0, `triage_required: false`
 - ✅ Model cost: $0.00, External sends: 0
 - ✅ Network guard: `mode: "ok"` since 2026-11-23
 - ✅ All safety gates holding
+- ✅ Daily report safety attestation: `external_sends: 0 · model_calls: 0 · model_cost_usd: 0.0`
 
 ---
 
