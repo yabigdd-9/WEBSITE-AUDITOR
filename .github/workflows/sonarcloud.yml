@@ -91,10 +91,10 @@ jobs:
           printf '%s\n' "$task_json" \
             | jq '{task: (.task | {id, status, type, componentKey, analysisId, warningCount, errorMessage})}'
 
-          # Main-branch quality gate can fail after the quota issue is fixed.
-          # Print only public metric keys, actual values and thresholds.
-          # This step cannot change or bypass the quality gate.
-          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+          # Only run quality gate check and coverage reporting for pull_request events
+          # workflow_dispatch (manual trigger) doesn't have PR context and main-branch API may 403
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${PR_NUMBER}" ]; then
+            # PR quality gate check
             if ! analysis_id=$(jq -er '.task | select(.status == "SUCCESS") | .analysisId // empty' <<< "$task_json"); then
               echo "This SonarCloud task produced no completed analysis. See the processing status above."
               exit 0
@@ -105,12 +105,8 @@ jobs:
               --data-urlencode "analysisId=${analysis_id}" \
               "https://sonarcloud.io/api/qualitygates/project_status" \
               | jq '{status: .projectStatus.status, failing_conditions: [.projectStatus.conditions[]? | select(.status != "OK") | {metricKey, status, actualValue, errorThreshold, comparator}]}'
-          fi
 
-          # Show source file coverage without conflating new vs overall metrics.
-          # Sonar may omit file-level new-code measures; never mislabel zeroes.
-          # No source contents, secrets, or client evidence are printed.
-          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            # Show source file coverage
             echo "Website Auditor coverage targets (new-code metrics when available):"
             curl --fail --silent --show-error --get \
               --header "Authorization: Basic $(printf '%s:' "$SONAR_TOKEN" | base64 --wrap=0)" \
@@ -134,12 +130,8 @@ jobs:
                     "No file-level NEW-code metrics returned by the API; showing OVERALL uncovered lines (not the cause of the 80% gate):",
                     ([$rows[] | select(.overall_missed > 0)] | sort_by(-.overall_missed) | .[:12][] | "\(.overall_missed) overall uncovered lines: \(.path)")
                   end'
-          fi
 
-          # Diagnostics are limited to the audited PR. Never expose the token.
-          # Keep this step non-blocking: the scan itself owns the quality gate.
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${PR_NUMBER}" ]; then
-            # Both keys currently publish checks for this same repository.
+            # Diagnostics for PR
             for project in yabigdd-9_website-auditor yabigdd-9_HERMES_MONEY_ENGINE; do
               echo "SonarCloud PR issue summary: $project"
               curl --fail --silent --show-error --get \
@@ -150,4 +142,6 @@ jobs:
                 "https://sonarcloud.io/api/issues/search" \
                 | jq '{total, issues: [.issues[]? | {rule, severity, type, message, component, line, effort}]}'
             done
+          else
+            echo "SonarCloud scan completed (event: ${GITHUB_EVENT_NAME}). PR-specific reporting skipped."
           fi
