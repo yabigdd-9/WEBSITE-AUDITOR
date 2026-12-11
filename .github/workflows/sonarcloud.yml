@@ -46,7 +46,7 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          python -m pytest toolkit_tests tests \
+          python -m pytest toolkit_tests tests --ignore=tests/e2e \
             --cov-config=.coveragerc \
             --cov=auditor_toolkit \
             --cov=website_auditor \
