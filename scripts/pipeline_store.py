@@ -361,40 +361,87 @@ class PipelineStore:
         Competing workers fail before performing requests. Crash rolls back the
         transaction; no claim of exactly-once HTTP fetching is made.
         """
-        db = self._connect()
-        job_id = None
-        from scripts.operational_ledger import OperationalLedger
+        import random
+        import time
 
-        operations = None
-        try:
-            operations = OperationalLedger(self.operations_path)
-            db.execute("BEGIN IMMEDIATE")
-            state = self._load(db)
-            if bootstrap:
-                if state is not None:
-                    raise ValueError("Refusing to bootstrap over existing state")
-                from scripts.cloud_prospect_pipeline import empty_state
+        max_retries = 5
+        base_delay = 0.1
+        db = None
+        for attempt in range(max_retries):
+            # Close any previous connection before creating a new one
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    pass
+            db = self._connect()
+            job_id = None
+            from scripts.operational_ledger import OperationalLedger
 
-                state = empty_state()
-            elif state is None:
-                raise ValueError("First run requires explicit bootstrap")
-            committed = db.execute(
-                "SELECT json_extract(body,'$._store_last_committed_job') FROM metadata WHERE singleton=1"
-            ).fetchone()
-            job_id = operations.start(committed[0] if committed else None)
-            self._active_job = (job_id, copy.deepcopy(state))
-            yield state
-            self._save(db, state, job_id=job_id)
-            db.commit()
-            operations.finish(job_id, "succeeded")
-        except BaseException:
-            db.rollback()
-            if job_id is not None:
-                operations.finish(job_id, "failed")
-            raise
-        finally:
-            self._active_job = None
-            db.close()
+            operations = None
+            try:
+                operations = OperationalLedger(self.operations_path)
+                # Retry BEGIN IMMEDIATE on "database is locked"
+                for begin_attempt in range(5):
+                    try:
+                        db.execute("BEGIN IMMEDIATE")
+                        break
+                    except sqlite3.OperationalError as e:
+                        if "database is locked" in str(e):
+                            if begin_attempt < 4:
+                                time.sleep(0.1 * (2 ** begin_attempt) + random.uniform(0, 0.1))
+                                continue
+                        raise
+                state = self._load(db)
+                if bootstrap:
+                    if state is not None:
+                        raise ValueError("Refusing to bootstrap over existing state")
+                    from scripts.cloud_prospect_pipeline import empty_state
+
+                    state = empty_state()
+                elif state is None:
+                    raise ValueError("First run requires explicit bootstrap")
+                committed = db.execute(
+                    "SELECT json_extract(body,'$._store_last_committed_job') FROM metadata WHERE singleton=1"
+                ).fetchone()
+                job_id = operations.start(committed[0] if committed else None)
+                self._active_job = (job_id, copy.deepcopy(state))
+                yield state
+                self._save(db, state, job_id=job_id)
+                db.commit()
+                operations.finish(job_id, "succeeded")
+                return  # Success, exit the retry loop
+            except sqlite3.OperationalError as e:
+                if "database is locked" in str(e) and attempt < max_retries - 1:
+                    db.rollback()
+                    if job_id is not None:
+                        operations.finish(job_id, "failed")
+                    delay = base_delay * (2 ** attempt) + random.uniform(0, 0.1)
+                    time.sleep(delay)
+                    continue
+                db.rollback()
+                if job_id is not None:
+                    operations.finish(job_id, "failed")
+                raise
+            except BaseException:
+                db.rollback()
+                if job_id is not None:
+                    operations.finish(job_id, "failed")
+                raise
+            finally:
+                try:
+                    self._active_job = None
+                    if db is not None:
+                        db.close()
+                        db = None
+                except Exception:
+                    pass
+            # If we reach here without returning, retry
+            if attempt < max_retries - 1:
+                delay = base_delay * (2 ** attempt) + random.uniform(0, 0.1)
+                time.sleep(delay)
+            else:
+                raise sqlite3.OperationalError("Database is locked after multiple retries")
 
     def reserve_attempt(self, prospect_id, audit_id, *, now, daily_limit):
         """Commit quota reservation before HTTP, even if queue state rolls back."""

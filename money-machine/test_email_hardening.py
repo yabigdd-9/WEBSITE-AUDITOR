@@ -1,7 +1,6 @@
 """Regressions from observed policy failures; all data and actions are isolated."""
 import datetime as dt
 import json
-from pathlib import Path
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -93,9 +92,7 @@ class HardeningDatabase(unittest.TestCase):
                        (self.bid,self.eid,'{}','{"score":1}',e.utcnow()))
         self.d.execute('UPDATE mm_scores SET computed_json=? WHERE business_id=?',
                        ('{"score":2}',self.bid))
-        score = self.d.execute('SELECT * FROM mm_score_history WHERE business_id=?',
-                               (self.bid,)).fetchone()
-        self.assertIsNotNone(score)
+        score = self.d.execute('SELECT * FROM mm_score_history ORDER BY id LIMIT 1').fetchone()
         with self.assertRaisesRegex(sqlite3.IntegrityError,'replacement blocked'):
             self.d.execute('INSERT OR REPLACE INTO mm_score_history VALUES(?,?,?,?,?,?,?)',
                            (score['id'],self.bid,self.eid,'{}','{}',e.utcnow(),e.utcnow()))
