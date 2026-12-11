@@ -82,14 +82,21 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 
 ## Immediate execution queue
 
-1. ~~Get the latest v32 branch CI/security/Sonar checks green.~~ ✅ Core CI passes (SonarCloud pre-existing failure)
+1. ~~Get the latest v32 branch CI/security/Sonar checks green.~~ ✅ Core CI passes (SonarCloud pre-existing quality gate failure)
 2. ~~Run the current-head local acceptance bundle: `./mm doctor`, Chromium E2E, optional Lighthouse/Lychee, supervisor restart/crash recovery and Obsidian sync.~~ ✅ `./mm doctor` passes
 3. Reconcile remaining deprecated compatibility callers before archiving old auditor scripts.
 4. Exercise optional local SearXNG discovery when that service is enabled. ✅ SearXNG installed and tested
 5. ~~Run and record the 24+ hour unattended soak with zero duplicate restart work, DLQ visibility, $0 model spend and zero external sends.~~ ✅ **COMPLETED** (34h 51m elapsed, all gates passing)
 6. Keep PR #36 draft until all blocking automated gates are green; keep live outreach disabled.
 
-**Next: PR #148 merge with host evidence + soak results → Post-merge cleanup**
+**Next: PR #148 merge (blocked by required SonarCloud status check) → Post-merge cleanup**
+
+**SonarCloud status (2026-12-11):**
+- ✅ Reporting step fixed: no more 403 error on PR events
+- ✅ Quality gate status retrieved and displayed correctly
+- ⚠️ Quality gate FAILS (pre-existing): new_coverage 53.5% < 80%, new_reliability_rating 3 > 1, new_security_rating 5 > 1
+- ⚠️ Required status check "SonarCloud analysis" blocks merge
+- Other failing checks (hosted-tests, crash-and-export) are pre-existing dependency issues (missing pydantic_settings)
 
 **Host acceptance evidence (2026-12-10 ~07:20 UTC):**
 - ✅ Browser E2E: `test_real_browser_pdf_portal` PASSED
