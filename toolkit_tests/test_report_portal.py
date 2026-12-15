@@ -115,6 +115,30 @@ def test_download_rate_limit_and_invalid_archive_configuration(owner_archive):
     for _ in range(10):
         assert client.get(path).status_code == 200
     assert client.get(path).status_code == 429
-    archive_path = archive.root
+    # Test that invalid archive configuration (non-existent directory) raises ValueError
     with pytest.raises(ValueError):
-        create_app(history, report_archive_root=archive_path)
+        create_app(history, report_archive_root=history / "nonexistent_archive")
+    # Test that archive with wrong permissions raises ValueError
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_archive = Path(tmp) / "bad_archive"
+        bad_archive.mkdir(mode=0o755)  # Wrong permissions (not 0700)
+        with pytest.raises(ValueError):
+            create_app(history, report_archive_root=bad_archive)
+
+
+def test_run_download_links_encode_each_segment(owner_archive, monkeypatch):
+    from urllib.parse import quote
+
+    from bs4 import BeautifulSoup
+
+    client = owner_archive[0]
+    login(client)
+    run_id = 'audit "A&B"'
+    artifact = 'report #1 <draft>.pdf'
+    monkeypatch.setattr(client.app.state.history, "get", lambda key: {"artifacts": [artifact]})
+    page = client.get("/runs/" + quote(run_id, safe=""))
+    assert page.status_code == 200
+    link = BeautifulSoup(page.text, "html.parser").find("a")
+    assert link.attrs == {"href": "/artifacts/audit%20%22A%26B%22/report%20%231%20%3Cdraft%3E.pdf"}
+    assert link.get_text() == "Download " + artifact

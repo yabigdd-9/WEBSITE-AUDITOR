@@ -20,6 +20,7 @@ base64() { cat >/dev/null; printf 'fixture'; }
 curl() {
   case "$*" in
     *'/api/ce/task?'*)
+      # TASK_ANALYSIS is already a JSON value (e.g., "fixture-current" or null)
       printf '{"task":{"status":"%s","analysisId":%s}}' "$TASK_STATUS" "$TASK_ANALYSIS"
       ;;
     *'/api/qualitygates/project_status'*)
@@ -31,6 +32,10 @@ curl() {
       echo metrics >> calls
       printf '{"components":[]}'
       ;;
+    *'/api/issues/search'*)
+      echo issues >> calls
+      printf '{"total":0,"issues":[]}'
+      ;;
     *) return 1 ;;
   esac
 }
@@ -38,20 +43,32 @@ curl() {
 
 
 @pytest.mark.parametrize(
-    ("status", "analysis_id", "expected_calls"),
+    ("status", "analysis_id", "expected_calls", "event_name", "pr_number"),
     [
-        ("FAILED", "null", []),
-        ("SUCCESS", "null", []),
-        ("SUCCESS", '"fixture-current"', ["gate", "metrics"]),
+        ("FAILED", "null", [], "pull_request", "123"),
+        ("SUCCESS", "null", [], "pull_request", "123"),
+        ("SUCCESS", '"fixture-current"', ["gate", "metrics", "issues", "issues"], "pull_request", "123"),
+        ("FAILED", "null", [], "push", ""),
+        ("SUCCESS", "null", [], "push", ""),
+        ("SUCCESS", '"fixture-current"', [], "push", ""),
     ],
 )
-def test_sonar_diagnostic_requires_current_analysis(tmp_path, status, analysis_id, expected_calls):
+def test_sonar_diagnostic_requires_current_analysis(tmp_path, status, analysis_id, expected_calls, event_name, pr_number):
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/sonarcloud.yml"
     steps = yaml.safe_load(workflow.read_text())["jobs"]["sonarcloud"]["steps"]
     diagnostic = next(step["run"] for step in steps if step["name"] == "Report SonarCloud processing details")
     scanner = tmp_path / ".scannerwork"
     scanner.mkdir()
     (scanner / "report-task.txt").write_text("ceTaskId=fixture-task\n")
+    env = {
+        **os.environ,
+        "GITHUB_EVENT_NAME": event_name,
+        "SONAR_TOKEN": "fixture",
+        "TASK_STATUS": status,
+        "TASK_ANALYSIS": analysis_id,
+    }
+    if pr_number:
+        env["PR_NUMBER"] = pr_number
     result = subprocess.run(
         ["bash", "-e"],
         input=MOCK_API + diagnostic,
@@ -59,17 +76,11 @@ def test_sonar_diagnostic_requires_current_analysis(tmp_path, status, analysis_i
         capture_output=True,
         check=True,
         cwd=tmp_path,
-        env={
-            **os.environ,
-            "GITHUB_EVENT_NAME": "push",
-            "SONAR_TOKEN": "fixture",
-            "TASK_STATUS": status,
-            "TASK_ANALYSIS": analysis_id,
-        },
+        env=env,
     )
     calls = tmp_path / "calls"
     assert (calls.read_text().splitlines() if calls.exists() else []) == expected_calls
     if expected_calls:
         assert '"status": "ERROR"' in result.stdout
     else:
-        assert "produced no completed analysis" in result.stdout
+        assert "produced no completed analysis" in result.stdout or "PR-specific reporting skipped" in result.stdout

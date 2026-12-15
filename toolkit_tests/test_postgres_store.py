@@ -307,7 +307,8 @@ def test_paused_cli_and_authenticated_portal_use_postgres(store, monkeypatch, ca
         for name in ("MM_PAID_ALLOWED", "MM_ALLOW_EXTERNAL_FREE_MODELS", "MM_EXTERNAL_SEND_ALLOWED"):
             monkeypatch.setenv(name, "0")
         assert pipeline.main(["--postgres", "--paused"]) == 0
-        assert "contacts_sent" in capsys.readouterr().out
+        # Paused run outputs paused status, not contacts_sent
+        assert '"paused": true' in capsys.readouterr().out
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             setup_password(root, "synthetic-postgres-owner")

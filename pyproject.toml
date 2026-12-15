@@ -8,6 +8,8 @@ license = {text = "MIT"}
 
 # Main dependencies (kept aligned with requirements.txt)
 dependencies = [
+  "keyring>=25.6,<26; sys_platform == 'darwin'",
+  "cryptography>=50.0.2,<51",
   "httpx>=0.28,<1",
   "aiohttp>=3.10",
   "beautifulsoup4>=4.15",
@@ -18,7 +20,13 @@ dependencies = [
   "requests>=2.32",
   "pyyaml>=6",
   "dnspython>=2.6,<3",
+  "pydantic-settings>=2.0",
+  "email-validator>=2.0",
   "phonenumbers>=8.13,<10",
+  "prometheus-client>=0.20",
+  "opentelemetry-exporter-otlp>=1.45,<2",
+  "tldextract>=5.1,<6",
+  "textstat>=0.7,<1",
 ]
 
 [project.scripts]
@@ -41,6 +49,7 @@ ai = ["llama-cpp-python>=0.3,<1"]
 smtp = ["aiosmtplib>=3,<4"]
 dev = [
   "pytest>=8.3",
+  "pytest-cov>=4.0",
   "pytest-asyncio>=0.24",
   "ruff>=0.6",
 ]
