@@ -111,7 +111,7 @@ jobs:
             curl --fail --silent --show-error --get \
               --header "Authorization: Basic $(printf '%s:' "$SONAR_TOKEN" | base64 --wrap=0)" \
               --data-urlencode "component=yabigdd-9_website-auditor" \
-              --data-urlencode "branch=master" \
+              --data-urlencode "pullRequest=${PR_NUMBER}" \
               --data-urlencode "metricKeys=new_uncovered_lines,new_lines_to_cover,new_coverage,uncovered_lines,lines_to_cover,coverage" \
               --data-urlencode "qualifiers=FIL" \
               --data-urlencode "ps=500" \
@@ -129,7 +129,7 @@ jobs:
                   else
                     "No file-level NEW-code metrics returned by the API; showing OVERALL uncovered lines (not the cause of the 80% gate):",
                     ([$rows[] | select(.overall_missed > 0)] | sort_by(-.overall_missed) | .[:12][] | "\(.overall_missed) overall uncovered lines: \(.path)")
-                  end'
+                  end' || echo "PR coverage breakdown unavailable"
 
             # Diagnostics for PR
             for project in yabigdd-9_website-auditor yabigdd-9_HERMES_MONEY_ENGINE; do
@@ -138,9 +138,11 @@ jobs:
                 --header "Authorization: Basic $(printf '%s:' "$SONAR_TOKEN" | base64 --wrap=0)" \
                 --data-urlencode "componentKeys=${project}" \
                 --data-urlencode "pullRequest=${PR_NUMBER}" \
+                --data-urlencode "resolved=false" \
+                --data-urlencode "types=VULNERABILITY,BUG" \
                 --data-urlencode "ps=100" \
                 "https://sonarcloud.io/api/issues/search" \
-                | jq '{total, issues: [.issues[]? | {rule, severity, type, message, component, line, effort}]}'
+                | jq '{total, issues: [.issues[]? | {key, rule, status, severity, type, message, component, line, effort}]}'
             done
           else
             echo "SonarCloud scan completed (event: ${GITHUB_EVENT_NAME}). PR-specific reporting skipped."
