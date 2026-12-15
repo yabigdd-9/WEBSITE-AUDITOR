@@ -244,7 +244,7 @@ class Fetcher:
         """Exit async context manager, closing the client."""
         await self.aclose()
 
-    def _build_async_pinned_client(self, url: str, pinned_ip: str) -> httpx.AsyncClient:
+    def _build_async_pinned_client(self, pinned_ip: str) -> httpx.AsyncClient:
         """Build an async client that connects to a pinned IP."""
         transport = self._build_async_pinned_transport(pinned_ip, base_transport=self.async_client._transport)
         return httpx.AsyncClient(
@@ -276,7 +276,7 @@ class Fetcher:
 
         return AsyncPinnedTransport(base_transport, pinned_ip)
 
-    def _build_pinned_client(self, url: str, pinned_ip: str) -> httpx.Client:
+    def _build_pinned_client(self, pinned_ip: str) -> httpx.Client:
         """Build a client that connects to a pinned IP."""
         transport = self._build_pinned_transport(pinned_ip, base_transport=self.client._transport)
         return httpx.Client(
@@ -343,6 +343,70 @@ class Fetcher:
                     pass
         return removed
 
+    def _cache_request(self, current):
+        if not self.cache_dir:
+            return None, None, {}
+        key = (current + "|" + self.cache_namespace).encode()
+        path = self.cache_dir / (hashlib.sha256(key).hexdigest() + ".json")
+        if not path.exists():
+            return path, None, {}
+        cached = json.loads(path.read_text())
+        if self.cache_ttl_seconds is not None:
+            try:
+                age = datetime.now(UTC) - datetime.fromisoformat(cached["observed_at"])
+            except (KeyError, TypeError, ValueError):
+                return path, None, {}
+            if age > timedelta(seconds=self.cache_ttl_seconds):
+                path.unlink(missing_ok=True)
+                return path, None, {}
+        headers = {}
+        for source, target in (("etag", "if-none-match"), ("last-modified", "if-modified-since")):
+            if cached["headers"].get(source):
+                headers[target] = cached["headers"][source]
+        return path, cached, headers
+
+    @staticmethod
+    def _finish_response(result, cache_path, cached, chain):
+        observed = datetime.now(UTC).isoformat()
+        if result.status_code == 304 and cached:
+            result = httpx.Response(
+                cached["status"],
+                headers=cached["headers"],
+                content=bytes.fromhex(cached["body"]),
+                request=result.request,
+            )
+            observed = cached["observed_at"]
+            result.extensions["revalidated_at"] = datetime.now(UTC).isoformat()
+        elif (
+            cache_path
+            and result.status_code == 200
+            and not result.headers.get("set-cookie")
+            and "no-store" not in result.headers.get("cache-control", "").lower()
+        ):
+            atomic_write_json(
+                cache_path,
+                {
+                    "status": result.status_code,
+                    "headers": public_headers(result.headers),
+                    "body": result.content.hex(),
+                    "observed_at": observed,
+                },
+            )
+        result.extensions.update({"observed_at": observed, "redirect_chain": chain})
+        return result
+
+    def _redirect(self, result, current, chain):
+        location = result.headers.get("location")
+        if not location:
+            raise ValueError("Redirect missing location")
+        chain.append({"url": current, "status": result.status_code})
+        return validate_url(urljoin(current, location), self.allow_private)
+
+    def _append_chunk(self, body, chunk, started):
+        if len(body) + len(chunk) > self.max_bytes or time.monotonic() - started > self.timeout:
+            raise ValueError("Response exceeded configured byte/time limit")
+        body.extend(chunk)
+
     def get(self, url: str) -> httpx.Response:
         """Fetch a URL with caching, rate limiting, and DNS pinning.
 
@@ -363,87 +427,23 @@ class Fetcher:
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
         for _ in range(6):
-            client = self._build_pinned_client(current, pinned_ip) if pinned_ip else self.client
+            client = self._build_pinned_client(pinned_ip) if pinned_ip else self.client
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
             if delay > 0:
                 time.sleep(delay)
             self.last_request[host] = time.monotonic()
-            cached = None
-            cache_path = None
-            headers = {}
-            if self.cache_dir:
-                cache_key = current + "|" + self.cache_namespace
-                cache_path = self.cache_dir / (
-                    hashlib.sha256(cache_key.encode()).hexdigest() + ".json"
-                )
-                if cache_path.exists():
-                    cached = json.loads(cache_path.read_text())
-                    # Check TTL-based cache invalidation
-                    if self.cache_ttl_seconds is not None:
-                        try:
-                            observed_at = datetime.fromisoformat(cached.get("observed_at", ""))
-                            if datetime.now(UTC) - observed_at > timedelta(seconds=self.cache_ttl_seconds):
-                                cached = None  # Invalidate expired cache
-                                cache_path.unlink(missing_ok=True)
-                        except (ValueError, KeyError):
-                            pass  # If parsing fails, treat as no cache
-                    if cached is not None:
-                        for key, conditional in [
-                            ("etag", "if-none-match"),
-                            ("last-modified", "if-modified-since"),
-                        ]:
-                            if cached["headers"].get(key):
-                                headers[conditional] = cached["headers"][key]
+            cache_path, cached, headers = self._cache_request(current)
             started = time.monotonic()
             with client.stream("GET", current, headers=headers) as response:
-                chunks, size = [], 0
+                body = bytearray()
                 for chunk in response.iter_bytes():
-                    size += len(chunk)
-                    if size > self.max_bytes or time.monotonic() - started > self.timeout:
-                        raise ValueError("Response exceeded configured byte/time limit")
-                    chunks.append(chunk)
-                body = b"".join(chunks)
-                result = httpx.Response(
-                    response.status_code,
-                    headers=response.headers,
-                    content=body,
-                    request=response.request,
-                )
-            if result.status_code in (301, 302, 303, 307, 308):
-                location = result.headers.get("location")
-                if not location:
-                    raise ValueError("Redirect missing location")
-                chain.append({"url": current, "status": result.status_code})
-                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
-                continue
-            observed = datetime.now(UTC).isoformat()
-            if result.status_code == 304 and cached:
-                result = httpx.Response(
-                    cached["status"],
-                    headers=cached["headers"],
-                    content=bytes.fromhex(cached["body"]),
-                    request=result.request,
-                )
-                observed = cached["observed_at"]
-                result.extensions["revalidated_at"] = datetime.now(UTC).isoformat()
-            elif (
-                cache_path
-                and result.status_code == 200
-                and not result.headers.get("set-cookie")
-                and "no-store" not in result.headers.get("cache-control", "").lower()
-            ):
-                atomic_write_json(
-                    cache_path,
-                    {
-                        "status": result.status_code,
-                        "headers": public_headers(result.headers),
-                        "body": result.content.hex(),
-                        "observed_at": observed,
-                    },
-                )
-            result.extensions.update({"observed_at": observed, "redirect_chain": chain})
-            return result
+                    self._append_chunk(body, chunk, started)
+                result = httpx.Response(response.status_code, headers=response.headers,
+                                        content=bytes(body), request=response.request)
+            if result.status_code not in (301, 302, 303, 307, 308):
+                return self._finish_response(result, cache_path, cached, chain)
+            current, pinned_ip = self._redirect(result, current, chain)
         raise ValueError("Too many redirects")
 
     # ========================================================================
@@ -469,87 +469,23 @@ class Fetcher:
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
         for _ in range(6):
-            client = self._build_async_pinned_client(current, pinned_ip) if pinned_ip else self.async_client
+            client = self._build_async_pinned_client(pinned_ip) if pinned_ip else self.async_client
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
             if delay > 0:
                 await asyncio.sleep(delay)
             self.last_request[host] = time.monotonic()
-            cached = None
-            cache_path = None
-            headers = {}
-            if self.cache_dir:
-                cache_key = current + "|" + self.cache_namespace
-                cache_path = self.cache_dir / (
-                    hashlib.sha256(cache_key.encode()).hexdigest() + ".json"
-                )
-                if cache_path.exists():
-                    cached = json.loads(cache_path.read_text())
-                    # Check TTL-based cache invalidation
-                    if self.cache_ttl_seconds is not None:
-                        try:
-                            observed_at = datetime.fromisoformat(cached.get("observed_at", ""))
-                            if datetime.now(UTC) - observed_at > timedelta(seconds=self.cache_ttl_seconds):
-                                cached = None  # Invalidate expired cache
-                                cache_path.unlink(missing_ok=True)
-                        except (ValueError, KeyError):
-                            pass  # If parsing fails, treat as no cache
-                    if cached is not None:
-                        for key, conditional in [
-                            ("etag", "if-none-match"),
-                            ("last-modified", "if-modified-since"),
-                        ]:
-                            if cached["headers"].get(key):
-                                headers[conditional] = cached["headers"][key]
+            cache_path, cached, headers = self._cache_request(current)
             started = time.monotonic()
             async with client.stream("GET", current, headers=headers) as response:
-                chunks, size = [], 0
+                body = bytearray()
                 async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > self.max_bytes or time.monotonic() - started > self.timeout:
-                        raise ValueError("Response exceeded configured byte/time limit")
-                    chunks.append(chunk)
-                body = b"".join(chunks)
-                result = httpx.Response(
-                    response.status_code,
-                    headers=response.headers,
-                    content=body,
-                    request=response.request,
-                )
-            if result.status_code in (301, 302, 303, 307, 308):
-                location = result.headers.get("location")
-                if not location:
-                    raise ValueError("Redirect missing location")
-                chain.append({"url": current, "status": result.status_code})
-                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
-                continue
-            observed = datetime.now(UTC).isoformat()
-            if result.status_code == 304 and cached:
-                result = httpx.Response(
-                    cached["status"],
-                    headers=cached["headers"],
-                    content=bytes.fromhex(cached["body"]),
-                    request=result.request,
-                )
-                observed = cached["observed_at"]
-                result.extensions["revalidated_at"] = datetime.now(UTC).isoformat()
-            elif (
-                cache_path
-                and result.status_code == 200
-                and not result.headers.get("set-cookie")
-                and "no-store" not in result.headers.get("cache-control", "").lower()
-            ):
-                atomic_write_json(
-                    cache_path,
-                    {
-                        "status": result.status_code,
-                        "headers": public_headers(result.headers),
-                        "body": result.content.hex(),
-                        "observed_at": observed,
-                    },
-                )
-            result.extensions.update({"observed_at": observed, "redirect_chain": chain})
-            return result
+                    self._append_chunk(body, chunk, started)
+                result = httpx.Response(response.status_code, headers=response.headers,
+                                        content=bytes(body), request=response.request)
+            if result.status_code not in (301, 302, 303, 307, 308):
+                return self._finish_response(result, cache_path, cached, chain)
+            current, pinned_ip = self._redirect(result, current, chain)
         raise ValueError("Too many redirects")
 
 
