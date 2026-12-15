@@ -74,3 +74,47 @@ def test_certificate_request_uses_matching_key_and_dns_names(tmp_path):
     assert csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName) == names
     encoded = post.call_args_list[1].args[1]["csr"]
     assert base64.urlsafe_b64decode(encoded + "===") == csr.public_bytes(serialization.Encoding.DER)
+
+
+def test_signed_requests_before_and_after_registration(tmp_path):
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    from auditor_toolkit.tls_renewal import ACMEAccount
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    path = tmp_path / "account.key"
+    path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    client = ACMEClient("admin@example.org", path, staging=True)
+    for field in ("jwk", "kid"):
+        token = json.loads(client._sign_jws({"id": 3}, "https://example.org", "nonce"))
+        header = json.loads(base64.urlsafe_b64decode(token["protected"] + "==="))
+        assert field in header
+        assert header["nonce"] == "nonce"
+        key.public_key().verify(
+            base64.urlsafe_b64decode(token["signature"] + "==="),
+            (token["protected"] + "." + token["payload"]).encode(),
+            padding.PKCS1v15(), hashes.SHA256(),
+        )
+        client.account = ACMEAccount(client.email, path, "https://example.org/account")
+    assert len(client._get_key_authorization()) == 43
+
+
+def test_only_due_certificates_are_renewed(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from auditor_toolkit.tls_renewal import CertRenewalManager
+
+    client = Mock()
+    client.request_certificate.return_value.status = "valid"
+    for name in ("due", "fresh"):
+        (tmp_path / f"{name}.org.pem").touch()
+    manager = CertRenewalManager(client, tmp_path)
+    with patch("auditor_toolkit.tls_renewal.check_certificate_expiry",
+               side_effect=lambda url: SimpleNamespace(days_remaining=1 if "due" in url else 100)):
+        assert manager.check_and_renew() == ["due.org"]
+    client.request_certificate.assert_called_once_with(["due.org"], tmp_path / "due.org.key")

@@ -78,32 +78,27 @@ class ACMEClient:
         """Sign a JWS payload."""
         import base64
 
+        from cryptography.hazmat.primitives import serialization
+
+        private_key = serialization.load_pem_private_key(self.account_key_path.read_bytes(), password=None)
         header = {"alg": "RS256", "nonce": nonce, "url": url}
         if self.account and self.account.account_uri:
             header["kid"] = self.account.account_uri
         else:
-            # For new account, use JWK
-            with open(self.account_key_path, "rb") as f:
-                key = f.read()
-            from cryptography.hazmat.primitives import serialization
-            private_key = serialization.load_pem_private_key(key, password=None)
             public_key = private_key.public_key()
             numbers = public_key.public_numbers()
             header["jwk"] = {
                 "kty": "RSA",
                 "e": base64.urlsafe_b64encode(numbers.e.to_bytes(3, "big")).decode().rstrip("="),
-                "n": base64.urlsafe_b64encode(numbers.n.to_bytes(256, "big")).decode().rstrip("="),
+                "n": base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")).decode().rstrip("="),
             }
 
         protected = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
         payload_b64 = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
         signing_input = f"{protected}.{payload_b64}".encode()
 
-        with open(self.account_key_path, "rb") as f:
-            key = f.read()
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding
-        private_key = serialization.load_pem_private_key(key, password=None)
         signature = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
         signature_b64 = base64.urlsafe_b64encode(signature).decode().rstrip("=")
 
@@ -264,7 +259,7 @@ class ACMEClient:
         jwk = {
             "kty": "RSA",
             "e": base64.urlsafe_b64encode(numbers.e.to_bytes(3, "big")).decode().rstrip("="),
-            "n": base64.urlsafe_b64encode(numbers.n.to_bytes(256, "big")).decode().rstrip("="),
+            "n": base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")).decode().rstrip("="),
         }
         jwk_json = json.dumps(jwk, separators=(",", ":"), sort_keys=True)
         thumbprint = base64.urlsafe_b64encode(hashlib.sha256(jwk_json.encode()).digest()).decode().rstrip("=")
