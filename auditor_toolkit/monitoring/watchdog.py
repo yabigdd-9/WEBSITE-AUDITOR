@@ -53,7 +53,7 @@ class Watchdog:
 
     def take_snapshot(self, domain, defects):
         domain = self._safe_domain(domain)
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
         path = self.snapshot_dir / f"{domain}_{ts}.json"
         path.write_text(json.dumps({
             "domain": domain,
@@ -68,9 +68,9 @@ class Watchdog:
     def get_previous_snapshot(self, domain):
         domain = self._safe_domain(domain)
         snapshots = sorted(self.snapshot_dir.glob(f"{domain}_*.json"))
-        if len(snapshots) < 2:
+        if not snapshots:
             return None
-        return json.loads(snapshots[-2].read_text())
+        return json.loads(snapshots[-1].read_text())
 
     def detect_regressions(self, domain, current_defects):
         current_keys = sorted([

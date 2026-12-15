@@ -6,6 +6,7 @@ import json
 import secrets
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -315,8 +316,9 @@ def create_app(root, session_seconds=3600, pipeline_db=None, report_archive_root
             report = history.get(run_id)
         except KeyError:
             raise HTTPException(404, "Unknown run") from None
+        run_segment = html.escape(quote(run_id, safe=""), quote=True)
         links = " ".join(
-            f'<a href="/artifacts/{run_id}/{html.escape(k)}">Download {html.escape(k)}</a>'
+            f'<a href="/artifacts/{run_segment}/{html.escape(quote(k, safe=""))}">Download {html.escape(k)}</a>'
             for k in report["artifacts"]
         )
         return (
