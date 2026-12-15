@@ -287,8 +287,13 @@ class CertRenewalManager:
         check_interval_hours: int = 24,
     ):
         self.acme_client = acme_client
-        self.cert_dir = Path(cert_dir)
-        self.cert_dir.mkdir(parents=True, exist_ok=True)
+        # Renewal only consumes existing certificates. Never create a path from CLI input.
+        directory = Path(cert_dir)
+        if ".." in directory.parts or directory.is_symlink():
+            raise ValueError("Invalid certificate directory")
+        self.cert_dir = directory.resolve(strict=True)
+        if not self.cert_dir.is_dir() or self.cert_dir == self.cert_dir.parent:
+            raise ValueError("Expected a dedicated certificate directory")
         self.renewal_days = renewal_days
         self.check_interval_hours = check_interval_hours
 
@@ -297,6 +302,10 @@ class CertRenewalManager:
         renewed = []
 
         for cert_file in self.cert_dir.glob("*.pem"):
+            if cert_file.is_symlink() or not cert_file.is_file():
+                continue
+            if any(cert_file.with_suffix(ext).is_symlink() for ext in (".key", ".csr")):
+                continue
             try:
                 status = check_certificate_expiry(f"https://{cert_file.stem}")
                 if status.days_remaining <= self.renewal_days:
@@ -349,12 +358,12 @@ def create_acme_cli():
 
     # Renew
     renew = sub.add_parser("renew")
-    renew.add_argument("--cert-dir", type=Path, required=True)
+    renew.add_argument("--cert-dir", type=Path, required=True, help="Existing certificate directory")
     renew.add_argument("--days", type=int, default=30)
 
     # Daemon
     daemon = sub.add_parser("daemon")
-    daemon.add_argument("--cert-dir", type=Path, required=True)
+    daemon.add_argument("--cert-dir", type=Path, required=True, help="Existing certificate directory")
     daemon.add_argument("--interval", type=int, default=24)
 
     args = parser.parse_args()
