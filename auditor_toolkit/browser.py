@@ -165,21 +165,20 @@ async def export_pdf_async(html_path, pdf_path, opts=None):
 
     if use_gotenberg:
         try:
-            import requests
             # Read the HTML file
             html_content = workspace_path(html_path, must_exist=True, file_only=True).read_text()
             # Send to Gotenberg
-            response = requests.post(
-                f"{gotenberg_url}/forms/html",
-                files={"index.html": ("index.html", html_content, "text/html")},
-                data={"margin": "0.5in"},  # optional
-                timeout=30,
-            )
+            async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+                response = await client.post(
+                    f"{gotenberg_url}/forms/html",
+                    files={"index.html": ("index.html", html_content, "text/html")},
+                    data={"margin": "0.5in"},  # optional
+                )
             response.raise_for_status()
             # Write the PDF
             workspace_path(pdf_path).write_bytes(response.content)
             return
-        except (httpx.HTTPError, httpx.TimeoutException, httpx.ConnectError, OSError):
+        except (httpx.HTTPError, OSError):
             # Fall back to Playwright if Gotenberg fails
             pass
 

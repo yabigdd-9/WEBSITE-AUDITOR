@@ -132,14 +132,11 @@ class RegionCommand(Command):
             print(f"Updated region '{args.region}' configuration")
             return 0
 
-        if args.show or not args.set:
-            if config_file.is_file():
-                config = json.loads(config_file.read_text())
-                print(json.dumps(config, indent=2))
-            else:
-                print(f"No configuration file for region '{args.region}'")
-            return 0
-
+        if config_file.is_file():
+            config = json.loads(config_file.read_text())
+            print(json.dumps(config, indent=2))
+        else:
+            print(f"No configuration file for region '{args.region}'")
         return 0
 
     def _cmd_delete(self, args: Namespace) -> int:
