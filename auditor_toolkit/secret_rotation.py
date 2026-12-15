@@ -65,6 +65,13 @@ def _identifier(value: str) -> str:
     return value
 
 
+def _keychain():
+    if sys.platform != "darwin":
+        raise RuntimeError("Secret rotation requires macOS Keychain")
+    from keyring.backends.macOS import Keyring
+    return Keyring()
+
+
 class SecretRotationManager:
     """Manages automated secret rotation."""
 
@@ -104,14 +111,7 @@ class SecretRotationManager:
     def set_secret(self, name: str, value: str, policy: RotationPolicy | None = None) -> SecretMetadata:
         """Store a secret in macOS keychain with rotation metadata."""
         name = _identifier(name)
-        # Store in keychain
-        subprocess.run([
-            "security", "add-generic-password",
-            "-s", self.service_name,
-            "-a", name,
-            "-w", value,
-            "-U"
-        ], check=True)
+        _keychain().set_password(self.service_name, name, value)
 
         # Create/update metadata
         now = datetime.now(UTC).isoformat()
@@ -134,16 +134,7 @@ class SecretRotationManager:
     def get_secret(self, name: str) -> str | None:
         """Retrieve a secret from macOS keychain."""
         name = _identifier(name)
-        try:
-            result = subprocess.run([
-                "security", "find-generic-password",
-                "-s", self.service_name,
-                "-a", name,
-                "-w"
-            ], capture_output=True, text=True, check=True)
-            return result.stdout.strip()
-        except subprocess.CalledProcessError:
-            return None
+        return _keychain().get_password(self.service_name, name)
 
     def rotate_secret(self, name: str, new_value: str | None = None) -> SecretMetadata | None:
         """Rotate a secret, generating a new value if generator is configured."""
@@ -258,14 +249,10 @@ class SecretRotationManager:
     def delete_secret(self, name: str) -> bool:
         """Delete a secret from keychain and metadata."""
         name = _identifier(name)
-        try:
-            subprocess.run([
-                "security", "delete-generic-password",
-                "-s", self.service_name,
-                "-a", name
-            ], check=True)
-        except subprocess.CalledProcessError:
+        backend = _keychain()
+        if backend.get_password(self.service_name, name) is None:
             return False
+        backend.delete_password(self.service_name, name)
 
         metadata_file = self.metadata_dir / f"{name}.json"
         if metadata_file.exists():

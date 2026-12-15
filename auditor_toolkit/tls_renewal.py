@@ -6,8 +6,8 @@ Provides automated certificate renewal using ACME protocol (Let's Encrypt).
 from __future__ import annotations
 
 import json
+import os
 import re
-import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -163,26 +163,33 @@ class ACMEClient:
         if not self.account:
             self.register_account()
 
-        # Create private key for certificate
-        subprocess.run([
-            "openssl", "genrsa", "-out", str(key_path), "2048"
-        ], check=True)
-
-        # Create CSR
-        csr_path = key_path.with_suffix(".csr")
-        san_list = ",".join(f"DNS:{d}" for d in domains)
-        subprocess.run([
-            "openssl", "req", "-new", "-sha256", "-key", str(key_path),
-            "-subj", f"/CN={domains[0]}",
-            "-addext", f"subjectAltName={san_list}",
-            "-out", str(csr_path)
-        ], check=True)
-
-        with open(csr_path, "rb") as f:
-            csr = f.read()
-
         import base64
-        csr_b64 = base64.urlsafe_b64encode(csr).decode().rstrip("=")
+        from tempfile import NamedTemporaryFile
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, domains[0])]) if len(domains[0]) <= 64 else x509.Name([])
+        csr = (
+            x509.CertificateSigningRequestBuilder()
+            .subject_name(subject)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(d) for d in domains]), critical=not subject)
+            .sign(key, hashes.SHA256())
+        )
+        with NamedTemporaryFile(dir=key_path.parent, delete=False) as temp:
+            try:
+                temp.write(key.private_bytes(
+                    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption(),
+                ))
+                temp.flush()
+                os.replace(temp.name, key_path)
+            finally:
+                Path(temp.name).unlink(missing_ok=True)
+        key_path.with_suffix(".csr").write_bytes(csr.public_bytes(serialization.Encoding.PEM))
+        csr_b64 = base64.urlsafe_b64encode(csr.public_bytes(serialization.Encoding.DER)).decode().rstrip("=")
 
         # Create order
         directory = self._get_directory()
@@ -223,7 +230,6 @@ class ACMEClient:
             challenge_file.unlink(missing_ok=True)
 
         # Finalize order
-        csr_b64 = base64.urlsafe_b64encode(open(key_path.with_suffix(".csr"), "rb").read()).decode().rstrip("=")
         self._post(directory["newOrder"] + "/finalize", {"csr": csr_b64})
 
         # Download certificate
