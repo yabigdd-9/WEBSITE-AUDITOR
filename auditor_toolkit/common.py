@@ -246,7 +246,7 @@ class Fetcher:
 
     def _build_async_pinned_client(self, url: str, pinned_ip: str) -> httpx.AsyncClient:
         """Build an async client that connects to a pinned IP."""
-        transport = self._build_async_pinned_transport(pinned_ip, base_transport=self.client._transport)
+        transport = self._build_async_pinned_transport(pinned_ip, base_transport=self.async_client._transport)
         return httpx.AsyncClient(
             timeout=self.async_client.timeout,
             follow_redirects=False,
@@ -264,18 +264,15 @@ class Fetcher:
                 self._pinned_ip = pinned_ip
 
             async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-                # Store original hostname
-                original_host = request.headers.get("Host")
-                if not original_host:
-                    original_host = request.url.host
-
-                # Replace host with pinned_ip
-                request.url = request.url.copy_with(host=self._pinned_ip)
-
-                # Ensure original host is in Host header
-                request.headers["Host"] = original_host
-
-                return await self._base_transport.handle_async_request(request)
+                original = request.url
+                request.extensions["sni_hostname"] = original.raw_host.decode("ascii")
+                # Do not pool a TLS session across hostnames sharing an IP.
+                request.headers["Connection"] = "close"
+                request.url = original.copy_with(host=self._pinned_ip)
+                try:
+                    return await self._base_transport.handle_async_request(request)
+                finally:
+                    request.url = original
 
         return AsyncPinnedTransport(base_transport, pinned_ip)
 
@@ -299,18 +296,15 @@ class Fetcher:
                 self._pinned_ip = pinned_ip
 
             def handle_request(self, request: httpx.Request) -> httpx.Response:
-                # Store original hostname
-                original_host = request.headers.get("Host")
-                if not original_host:
-                    original_host = request.url.host
-
-                # Replace host with pinned_ip
-                request.url = request.url.copy_with(host=self._pinned_ip)
-
-                # Ensure original host is in Host header
-                request.headers["Host"] = original_host
-
-                return self._base_transport.handle_request(request)
+                original = request.url
+                request.extensions["sni_hostname"] = original.raw_host.decode("ascii")
+                # Do not pool a TLS session across hostnames sharing an IP.
+                request.headers["Connection"] = "close"
+                request.url = original.copy_with(host=self._pinned_ip)
+                try:
+                    return self._base_transport.handle_request(request)
+                finally:
+                    request.url = original
 
         return PinnedTransport(base_transport, pinned_ip)
 
@@ -368,8 +362,8 @@ class Fetcher:
         current, pinned_ip = validate_url(url, self.allow_private)
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
-        client = self._build_pinned_client(current, pinned_ip) if pinned_ip else self.client
         for _ in range(6):
+            client = self._build_pinned_client(current, pinned_ip) if pinned_ip else self.client
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
             if delay > 0:
@@ -421,7 +415,7 @@ class Fetcher:
                 if not location:
                     raise ValueError("Redirect missing location")
                 chain.append({"url": current, "status": result.status_code})
-                current, _ = validate_url(urljoin(current, location), self.allow_private)
+                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
                 continue
             observed = datetime.now(UTC).isoformat()
             if result.status_code == 304 and cached:
@@ -474,8 +468,8 @@ class Fetcher:
         current, pinned_ip = validate_url(url, self.allow_private)
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
-        client = self._build_async_pinned_client(current, pinned_ip) if pinned_ip else self.async_client
         for _ in range(6):
+            client = self._build_async_pinned_client(current, pinned_ip) if pinned_ip else self.async_client
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
             if delay > 0:
@@ -527,7 +521,7 @@ class Fetcher:
                 if not location:
                     raise ValueError("Redirect missing location")
                 chain.append({"url": current, "status": result.status_code})
-                current, _ = validate_url(urljoin(current, location), self.allow_private)
+                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
                 continue
             observed = datetime.now(UTC).isoformat()
             if result.status_code == 304 and cached:
