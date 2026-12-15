@@ -467,18 +467,19 @@ def main(argv=None):
                 print(summary)
                 return 0
 
-            if args.database:
-                from scripts.pipeline_store import PipelineStore
-
+            if args.database or args.postgres:
                 if os.environ.get("WA_RECOVERY_RUN"):
-                    raise ValueError("Artifact recovery does not apply to SQLite")
-                # Use read() for initial state; no writer lock needed for recovery/import.
-                store = PipelineStore(args.database)
-                state = store.read()
-                if state is None:
-                    if not args.bootstrap:
-                        raise ValueError("First run requires explicit bootstrap")
-                    state = empty_state()
+                    raise ValueError("Artifact recovery does not apply to a database")
+                if args.postgres:
+                    from scripts.postgres_store import PostgresPipelineStore
+
+                    store = PostgresPipelineStore()
+                else:
+                    from scripts.pipeline_store import PipelineStore
+
+                    store = PipelineStore(args.database)
+                # Import outcomes and process the queue in the same serialized write.
+                state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
             else:
                 if args.bootstrap and args.state.exists():
                     raise ValueError("Refusing to replace an existing checkpoint")
@@ -516,17 +517,6 @@ def main(argv=None):
 
                 attempt_reserver = None
                 if args.database or args.postgres:
-                    if os.environ.get("WA_RECOVERY_RUN"):
-                        raise ValueError("Artifact recovery does not apply to a database")
-                    if args.postgres:
-                        from scripts.postgres_store import PostgresPipelineStore
-
-                        store = PostgresPipelineStore()
-                    else:
-                        from scripts.pipeline_store import PipelineStore
-
-                        store = PipelineStore(args.database)
-                    state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
                     def attempt_reserver(prospect_id, audit_id, *, now, daily_limit):
                         # Use the actual request-reservation day if a batch crosses
                         # midnight; processing's explicit clock still drives scoring.
@@ -555,8 +545,6 @@ def main(argv=None):
                 stream.write("## Durable draft pipeline\n\n```json\n" + summary + "\n```\n")
         return 0
     except Exception:
-        import traceback
-        traceback.print_exc()
         print("Pipeline blocked; inspect configuration privately. No raw errors logged.")
         return 2
 
