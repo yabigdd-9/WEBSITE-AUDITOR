@@ -430,11 +430,7 @@ def main(argv=None):
     if a.cmd in ('transport-status','transport-preflight','transport-send'):
         import mm_transport
         if a.cmd == 'transport-send':
-            if not a.execute:
-                result = {"status": "DRY_RUN", "note": "Pass --execute to trigger mock transport."}
-            else:
-                with contextlib.closing(connect()) as d, d:
-                    result = mm_transport.send_approved(d, int(a.packet))
+            result = mm_transport.dispatch(execute=a.execute)
         else:
             result=mm_transport.status() if a.cmd=='transport-status' else mm_transport.preflight_packet(json.loads(Path(a.packet).read_text()))
         print(json.dumps(result,indent=2,default=str));return 0

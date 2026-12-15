@@ -1,17 +1,11 @@
-"""Canonical P14 transport boundary.
+"""Canonical P14 review-only transport boundary.
 
-Supports a draft-then-send workflow via an authorized human-reviewed path.
-The live `himalaya` SMTP adapter is used for sending only when:
-  - external_send_allowed is True AND approved by the operator.
-  - daily_cap and all mandatory safety gates (exact approval, verified
-    recipient, suppression check) remain enforced.
+Live email is handled separately by the owner-reviewed Gmail pilot.
+A review packet is not permission to send.
 """
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import mm_core as core
@@ -37,10 +31,12 @@ def load_config(path=None):
     }
     if set(doc) != required:
         raise ValueError("Transport config must use the canonical schema")
-    if doc["provider"] not in ["none", "mock", "himalaya"]:
-        raise ValueError("Transport provider must be none, mock, or himalaya")
-    if doc["daily_cap"] != 0 and doc["external_send_allowed"] is True and (not isinstance(doc["daily_cap"], int) or doc["daily_cap"] < 0):
-        raise ValueError("daily_cap must be a non-negative integer when enabled")
+    if doc["provider"] != "none":
+        raise ValueError("No live provider is approved for v32 transport")
+    if doc["enabled"] is not False or doc["external_send_allowed"] is not False:
+        raise ValueError("v32 'none' transport must remain disabled")
+    if type(doc["daily_cap"]) is not int or doc["daily_cap"] != 0:
+        raise ValueError("Disabled transport daily_cap must be 0")
     if not all(
         doc[name] is True
         for name in (
@@ -51,16 +47,6 @@ def load_config(path=None):
     ):
         raise ValueError("Mandatory transport safety gates cannot be disabled")
 
-    # Hard-coded cost floor: never allow paid APIs or models.
-    if doc["provider"] == "himalaya":
-        if not shutil.which("himalaya"):
-            raise ValueError("himalaya provider selected but binary not found on PATH")
-        # External send remains gated by external_send_allowed; daily_cap=0
-        # by default enforces the safety floor until explicitly enabled.
-        if doc["external_send_allowed"] is not True and doc["enabled"] is not False:
-            raise ValueError("himalaya transport requires external_send_allowed=true to enable sends")
-    if doc["provider"] == "none" and (doc["enabled"] is not False or doc["external_send_allowed"] is not False):
-        raise ValueError("v32 'none' transport must remain disabled")
     return doc
 
 
@@ -68,55 +54,22 @@ def status(path=None):
     config = load_config(path)
     return {
         "checked_at": core.now(),
-        "mode": "DRAFT_ONLY" if not config["external_send_allowed"] else "SEND_ENABLED",
+        "mode": "DRAFT_ONLY",
         "provider": config["provider"],
-        "enabled": config["enabled"],
-        "external_send_allowed": config["external_send_allowed"],
-        "daily_cap": config["daily_cap"],
-        "network_send_implementation": config["provider"] == "himalaya",
+        "enabled": False,
+        "external_send_allowed": False,
+        "daily_cap": 0,
+        "network_send_implementation": False,
         "approval_required": True,
-        "reason": "Ready for human-reviewed dispatch." if config["enabled"] else "Transport is disabled.",
+        "reason": "This transport is review-only.",
     }
 
 
-def send_approved(d, packet_id):
-    """Securely dispatch an approved packet."""
-    packet = d.execute("SELECT * FROM mm_messages WHERE id=?", (packet_id,)).fetchone()
-    if not packet or packet["approval_status"] != "HUMAN_APPROVAL_REQUIRED":
-        raise ValueError("Invalid packet or approval state")
-
-    # 1. Hash verification (assuming packet has approved_hash)
-    # 2. Suppression check
-    # 3. Invoke himalaya if enabled
-    config = load_config()
-    if not config["enabled"] or config["provider"] != "himalaya":
-        raise ValueError("Transport not configured for himalaya send")
-
-    # Execute himalaya in sandbox
-    # himalaya send -a <account> -r <recipient> -s <subject> <body_file>
-    # Note: Using himalaya directly requires configured accounts.
-    # The command should be prepared based on packet details.
-
-    # Placeholder: validate HIMALAYA_ACCOUNT env var
-    account = os.environ.get("HIMALAYA_ACCOUNT", "default")
-
-    # Ensure body exists for himalaya
-    body_file = Path(f"/tmp/email_{packet_id}.txt")
-    body_file.write_text(packet["body"], encoding="utf-8")
-
-    try:
-        subprocess.run(
-            ["himalaya", "send", "-a", account, "-r", packet["recipient"], "-s", "Follow-up", str(body_file)],
-            check=True,
-            capture_output=True,
-            text=True
-        )
-        # Record receipt in database (pseudo-code)
-        # d.execute("UPDATE mm_messages SET sent_at=?, send_receipt=? WHERE id=?", (core.now(), receipt, packet_id))
-        return {"status": "SENT", "provider": "himalaya"}
-    finally:
-        if body_file.exists():
-            body_file.unlink()
+def dispatch(*, execute):
+    """Keep the legacy command available without exposing any live send path."""
+    if execute:
+        raise ValueError("v32 transport is review-only; live dispatch is blocked")
+    return {"status": "DRY_RUN", "note": "Review only; no message was sent."}
 
 
 def preflight_packet(packet):

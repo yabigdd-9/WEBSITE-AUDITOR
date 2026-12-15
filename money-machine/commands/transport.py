@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 from pathlib import Path
 
@@ -23,16 +22,7 @@ def handle(a: argparse.Namespace) -> dict:
     import mm_transport
 
     if a.cmd == "transport-send":
-        if not a.execute:
-            return {"status": "DRY_RUN", "note": "Pass --execute to trigger mock transport."}
-        from mm_core import connect, root
-
-        r = root()
-        if not r.exists():
-            raise ValueError(f"MM_ROOT directory does not exist: {r}")
-
-        with contextlib.closing(connect(r / "database" / "money_machine.db")) as d, d:
-            return mm_transport.send_approved(d, int(a.packet))
+        return mm_transport.dispatch(execute=a.execute)
     elif a.cmd == "transport-status":
         return mm_transport.status()
     elif a.cmd == "transport-preflight":
