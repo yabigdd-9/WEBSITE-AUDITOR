@@ -6,6 +6,7 @@ Provides automated certificate renewal using ACME protocol (Let's Encrypt).
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -151,6 +152,14 @@ class ACMEClient:
 
     def request_certificate(self, domains: list[str], key_path: Path) -> CertificateOrder:
         """Request a certificate for domains."""
+        label = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+        if not domains or isinstance(domains, str):
+            raise ValueError("Expected a nonempty list of DNS names")
+        for domain in domains:
+            labels = domain.removeprefix("*.").split(".")
+            if len(domain) > 253 or not all(label.fullmatch(part) for part in labels):
+                raise ValueError("Invalid certificate DNS name")
+        key_path = Path(key_path).absolute()
         if not self.account:
             self.register_account()
 

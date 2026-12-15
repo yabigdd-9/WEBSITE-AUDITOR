@@ -6,6 +6,7 @@ Provides scheduled secret rotation with configurable policies.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -57,11 +58,18 @@ class SecretMetadata:
         return max(0, delta.days)
 
 
+def _identifier(value: str) -> str:
+    """Accept a single Keychain identifier that is also safe as a file stem."""
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@:+-]*", value):
+        raise ValueError("Invalid Keychain identifier")
+    return value
+
+
 class SecretRotationManager:
     """Manages automated secret rotation."""
 
     def __init__(self, service_name: str = "website-auditor", metadata_dir: Path | None = None):
-        self.service_name = service_name
+        self.service_name = _identifier(service_name)
         self.metadata_dir = metadata_dir or Path.cwd() / ".secrets_metadata"
         self.metadata_dir.mkdir(parents=True, exist_ok=True)
         self.policies: dict[str, RotationPolicy] = {}
@@ -95,6 +103,7 @@ class SecretRotationManager:
 
     def set_secret(self, name: str, value: str, policy: RotationPolicy | None = None) -> SecretMetadata:
         """Store a secret in macOS keychain with rotation metadata."""
+        name = _identifier(name)
         # Store in keychain
         subprocess.run([
             "security", "add-generic-password",
@@ -124,6 +133,7 @@ class SecretRotationManager:
 
     def get_secret(self, name: str) -> str | None:
         """Retrieve a secret from macOS keychain."""
+        name = _identifier(name)
         try:
             result = subprocess.run([
                 "security", "find-generic-password",
@@ -218,6 +228,7 @@ class SecretRotationManager:
 
     def _load_metadata(self, name: str) -> SecretMetadata | None:
         """Load secret metadata from file."""
+        name = _identifier(name)
         metadata_file = self.metadata_dir / f"{name}.json"
         if not metadata_file.exists():
             return None
@@ -246,6 +257,7 @@ class SecretRotationManager:
 
     def delete_secret(self, name: str) -> bool:
         """Delete a secret from keychain and metadata."""
+        name = _identifier(name)
         try:
             subprocess.run([
                 "security", "delete-generic-password",

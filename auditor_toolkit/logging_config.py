@@ -40,7 +40,7 @@ class StructuredFormatter(logging.Formatter):
             if key not in {
                 "name", "msg", "args", "created", "filename", "funcName",
                 "levelname", "levelno", "lineno", "module", "msecs",
-                "message", "name", "pathname", "process", "processName",
+                "message", "pathname", "process", "processName",
                 "relativeCreated", "thread", "threadName", "exc_info",
                 "exc_text", "stack_info", "correlation_id",
             }:

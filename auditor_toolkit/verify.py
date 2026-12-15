@@ -6,7 +6,6 @@ SMTP RCPT probe is opt-in (SMTP_PROBE=1) and rate-limited; default = DNS-only + 
 """
 from __future__ import annotations
 
-import asyncio
 import os
 import socket
 from pathlib import Path
@@ -89,5 +88,5 @@ async def _smtp_probe(domain: str, addr: str) -> float:
             else:
                 code = int(getattr(c, "last_response", (0,))[0])
             return 1.0 if 200 <= code < 300 else 0.0
-    except (aiosmtplib.SMTPException, asyncio.TimeoutError, OSError, ConnectionError):
+    except (aiosmtplib.SMTPException, OSError):
         return 0.0
