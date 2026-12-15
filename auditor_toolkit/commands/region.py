@@ -8,7 +8,6 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
 from auditor_toolkit.common import atomic_write_json
-from auditor_toolkit.portal import setup_password
 
 from .base import Command, register_command
 
@@ -93,6 +92,8 @@ class RegionCommand(Command):
         return 0
 
     def _cmd_create(self, args: Namespace) -> int:
+        from auditor_toolkit.portal import setup_password
+
         output_root = args.output_root.resolve()
         regions_dir = output_root / "regions"
         region_dir = regions_dir / args.region
