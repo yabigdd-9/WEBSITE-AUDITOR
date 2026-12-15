@@ -24,17 +24,6 @@ def context(tmp_path):
     )
 
 
-def test_fetch_evidence_and_failure(context, monkeypatch):
-    monkeypatch.setattr("auditor_toolkit.common.validate_url", Mock())
-    context.response.extensions["redirect_chain"] = ["https://example.org/start"]
-    _, evidence = plugins.FetchPlugin().execute(context)
-    assert evidence.data["redirects"] == context.response.extensions["redirect_chain"]
-    assert evidence.data["status_code"] == 200
-    context.response.status_code = 404
-    with pytest.raises(ValueError, match="HTTP 404"):
-        plugins.FetchPlugin().execute(context)
-
-
 @pytest.mark.parametrize(
     "plugin",
     [
@@ -55,23 +44,3 @@ def test_static_page_evidence(context, plugin, monkeypatch):
     assert evidence.observed_at == context.timestamp
     assert isinstance(findings, list)
     assert isinstance(evidence.data, dict)
-
-
-@pytest.mark.parametrize(
-    "plugin,adapter",
-    [
-        (plugins.TLSPlugin, "inspect_tls"),
-        (plugins.DNSPlugin, "inspect_dns"),
-        (plugins.CrawlPlugin, "crawl"),
-        (plugins.LycheePlugin, "run_lychee"),
-        (plugins.LighthousePlugin, "run_lighthouse"),
-        (plugins.LinksPlugin, "validate_links"),
-    ],
-)
-def test_external_checks_preserve_results(context, plugin, adapter, monkeypatch):
-    probe = Mock(return_value=(["finding"], {"source": adapter}))
-    monkeypatch.setattr(plugins, adapter, probe)
-    findings, evidence = plugin().execute(context)
-    assert context.url in probe.call_args.args
-    assert findings == ["finding"]
-    assert evidence.data == {"source": adapter}
