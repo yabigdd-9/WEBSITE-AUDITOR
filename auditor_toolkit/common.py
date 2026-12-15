@@ -8,6 +8,7 @@ import os
 import socket
 import tempfile
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -191,6 +192,7 @@ class Fetcher:
         self.cache_namespace = str(cache_namespace)
         self.cache_ttl_seconds = cache_ttl_seconds
         self.last_request: dict[str, float] = {}
+        self._custom_transport = transport
         self.client = httpx.Client(
             timeout=httpx.Timeout(timeout),
             follow_redirects=False,
@@ -246,7 +248,7 @@ class Fetcher:
 
     def _build_async_pinned_client(self, url: str, pinned_ip: str) -> httpx.AsyncClient:
         """Build an async client that connects to a pinned IP."""
-        transport = self._build_async_pinned_transport(pinned_ip, base_transport=self.client._transport)
+        transport = self._build_async_pinned_transport(pinned_ip, base_transport=httpx.AsyncHTTPTransport(trust_env=False))
         return httpx.AsyncClient(
             timeout=self.async_client.timeout,
             follow_redirects=False,
@@ -255,33 +257,40 @@ class Fetcher:
             transport=transport,
         )
 
-    def _build_async_pinned_transport(self, pinned_ip: str, *, base_transport: httpx.BaseTransport) -> httpx.BaseTransport:
+    def _build_async_pinned_transport(self, pinned_ip: str, *, base_transport: httpx.AsyncBaseTransport) -> httpx.AsyncBaseTransport:
         """Create an async transport that connects to pinned_ip with original Host header."""
 
         class AsyncPinnedTransport(httpx.AsyncBaseTransport):
-            def __init__(self, base_transport: httpx.BaseTransport, pinned_ip: str):
+            def __init__(self, base_transport: httpx.AsyncBaseTransport, pinned_ip: str):
                 self._base_transport = base_transport
                 self._pinned_ip = pinned_ip
 
             async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
                 # Store original hostname
+                original_url = request.url
                 original_host = request.headers.get("Host")
                 if not original_host:
                     original_host = request.url.host
 
-                # Replace host with pinned_ip
+                request.extensions["sni_hostname"] = request.url.raw_host.decode("ascii")
                 request.url = request.url.copy_with(host=self._pinned_ip)
 
                 # Ensure original host is in Host header
                 request.headers["Host"] = original_host
 
-                return await self._base_transport.handle_async_request(request)
+                try:
+                    return await self._base_transport.handle_async_request(request)
+                finally:
+                    request.url = original_url
+
+            async def aclose(self):
+                await self._base_transport.aclose()
 
         return AsyncPinnedTransport(base_transport, pinned_ip)
 
     def _build_pinned_client(self, url: str, pinned_ip: str) -> httpx.Client:
         """Build a client that connects to a pinned IP."""
-        transport = self._build_pinned_transport(pinned_ip, base_transport=self.client._transport)
+        transport = self._build_pinned_transport(pinned_ip, base_transport=self._custom_transport or httpx.HTTPTransport(trust_env=False))
         return httpx.Client(
             timeout=self.client.timeout,
             follow_redirects=False,
@@ -293,6 +302,8 @@ class Fetcher:
     def _build_pinned_transport(self, pinned_ip: str, *, base_transport: httpx.BaseTransport) -> httpx.BaseTransport:
         """Create a transport that connects to pinned_ip with original Host header."""
 
+        owns_transport = self._custom_transport is None
+
         class PinnedTransport(httpx.BaseTransport):
             def __init__(self, base_transport: httpx.BaseTransport, pinned_ip: str):
                 self._base_transport = base_transport
@@ -300,17 +311,25 @@ class Fetcher:
 
             def handle_request(self, request: httpx.Request) -> httpx.Response:
                 # Store original hostname
+                original_url = request.url
                 original_host = request.headers.get("Host")
                 if not original_host:
                     original_host = request.url.host
 
-                # Replace host with pinned_ip
+                request.extensions["sni_hostname"] = request.url.raw_host.decode("ascii")
                 request.url = request.url.copy_with(host=self._pinned_ip)
 
                 # Ensure original host is in Host header
                 request.headers["Host"] = original_host
 
-                return self._base_transport.handle_request(request)
+                try:
+                    return self._base_transport.handle_request(request)
+                finally:
+                    request.url = original_url
+
+            def close(self):
+                if owns_transport:
+                    self._base_transport.close()
 
         return PinnedTransport(base_transport, pinned_ip)
 
@@ -368,7 +387,6 @@ class Fetcher:
         current, pinned_ip = validate_url(url, self.allow_private)
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
-        client = self._build_pinned_client(current, pinned_ip) if pinned_ip else self.client
         for _ in range(6):
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
@@ -402,7 +420,11 @@ class Fetcher:
                             if cached["headers"].get(key):
                                 headers[conditional] = cached["headers"][key]
             started = time.monotonic()
-            with client.stream("GET", current, headers=headers) as response:
+            connection = (
+                self._build_pinned_client(current, pinned_ip)
+                if pinned_ip else nullcontext(self.client)
+            )
+            with connection as client, client.stream("GET", current, headers=headers) as response:
                 chunks, size = [], 0
                 for chunk in response.iter_bytes():
                     size += len(chunk)
@@ -421,7 +443,7 @@ class Fetcher:
                 if not location:
                     raise ValueError("Redirect missing location")
                 chain.append({"url": current, "status": result.status_code})
-                current, _ = validate_url(urljoin(current, location), self.allow_private)
+                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
                 continue
             observed = datetime.now(UTC).isoformat()
             if result.status_code == 304 and cached:
@@ -474,7 +496,6 @@ class Fetcher:
         current, pinned_ip = validate_url(url, self.allow_private)
         chain = []
         # Build a client that connects to the pinned IP (DNS rebinding defense)
-        client = self._build_async_pinned_client(current, pinned_ip) if pinned_ip else self.async_client
         for _ in range(6):
             host = urlparse(current).netloc
             delay = self.min_interval - (time.monotonic() - self.last_request.get(host, 0))
@@ -508,7 +529,11 @@ class Fetcher:
                             if cached["headers"].get(key):
                                 headers[conditional] = cached["headers"][key]
             started = time.monotonic()
-            async with client.stream("GET", current, headers=headers) as response:
+            connection = (
+                self._build_async_pinned_client(current, pinned_ip)
+                if pinned_ip else nullcontext(self.async_client)
+            )
+            async with connection as client, client.stream("GET", current, headers=headers) as response:
                 chunks, size = [], 0
                 async for chunk in response.aiter_bytes():
                     size += len(chunk)
@@ -527,7 +552,7 @@ class Fetcher:
                 if not location:
                     raise ValueError("Redirect missing location")
                 chain.append({"url": current, "status": result.status_code})
-                current, _ = validate_url(urljoin(current, location), self.allow_private)
+                current, pinned_ip = validate_url(urljoin(current, location), self.allow_private)
                 continue
             observed = datetime.now(UTC).isoformat()
             if result.status_code == 304 and cached:
