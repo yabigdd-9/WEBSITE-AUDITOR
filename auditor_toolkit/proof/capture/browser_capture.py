@@ -136,8 +136,8 @@ def capture_before(
         page = context.new_page()
 
         # Attach collectors before navigation
-        _collect_console_errors(page)  # noqa: F841
-        _collect_network_requests(page)  # noqa: F841
+        console_errors = _collect_console_errors(page)
+        network_requests = _collect_network_requests(page)
 
         page.goto(url, wait_until="domcontentloaded", timeout=timeout)
         # Allow additional time for lazy resources
@@ -224,8 +224,8 @@ def capture_after(
         )
         page = context.new_page()
 
-        _collect_console_errors(page)  # noqa: F841
-        _collect_network_requests(page)  # noqa: F841
+        console_errors = _collect_console_errors(page)
+        network_requests = _collect_network_requests(page)
 
         page.goto(url, wait_until="domcontentloaded", timeout=timeout)
         page.wait_for_timeout(2000)

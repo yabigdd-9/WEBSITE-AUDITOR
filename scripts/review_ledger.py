@@ -78,9 +78,22 @@ def _is_safe_db_location(path: Path) -> Path:
         raise ValueError("Create the private destination directory first")
     # Follow and check every ancestor to block a symlink redirect into source.
     path = path.parent.resolve() / path.name
+    if path.parent.stat().st_mode & 0o022:
+        raise ValueError("Private database directory must not be writable by group or others")
     project = Path(__file__).resolve().parents[1]
     if path == project or project in path.parents:
         raise ValueError("Database must be outside the public source checkout")
+    # The adapter can also be installed in a wheel. In that case __file__ is
+    # site-packages, so independently reject database locations in Git checkouts.
+    for parent in path.parents:
+        marker = parent / ".git"
+        if marker.is_file():
+            with marker.open("rb") as stream:
+                checkout = stream.read(7) == b"gitdir:"
+        else:
+            checkout = (marker / "HEAD").is_file() and (marker / "config").is_file()
+        if checkout:
+            raise ValueError("Private databases must remain outside Git checkouts")
     if path.exists() and (not path.is_file() or path.stat().st_mode & 0o077):
         raise ValueError("Existing private database must be a 0600 file")
     return path

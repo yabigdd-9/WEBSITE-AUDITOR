@@ -1,7 +1,7 @@
 # Cloud platform architecture and Phase 0 inventory
 
 Inspection: 2026-11-16, base `e8da967379e38508fe3fee43ac6b49f202e35bbd`.
-Fetched origin/master before changes. MIT repository; optional services retain
+Fetched origin/master before changes. MIT is declared in README/pyproject; no standalone LICENSE file was found. Optional services retain
 separate terms. No production deployment is authorized by this implementation.
 
 ## Dependency map
@@ -100,3 +100,80 @@ connection/pause/storage quotas); Neon Postgres (compute/storage/pause limits);
 private SQLite on an already approved durable host (single writer, volume and
 backup requirements). No current prices, quotas, account or service availability
 have been verified. Do not provision any option based on assumed free allowances.
+
+## Subsequent integration status
+
+The opt-in private PipelineStore and its CI are implemented on PR #82; hosted
+persistence remains unverified. Phase 2 adds offline export intake through the
+existing mm_discovery adapters, pending-review candidates, provenance and explicit
+reviewed-queue links. See IMPLEMENTATION_PROGRESS.md for exact evidence/status.
+These additions do not establish live source acquisition, remote dashboard or
+production readiness. Supabase account discovery found existing projects but no
+repo-to-project mapping; the owner mapping question is pending.
+
+## Internal evidence-to-proposal adapter
+
+`scripts.cloud_opportunities` connects the existing canonical review entries to
+configurable five-dimension review priorities and structured proposal versions.
+This is distinct from MoneyMachine's existing six-component campaign scorer,
+whose local DB/context is not the cloud queue. The new adapter does not replace
+that scorer or the auditor. It reuses toolkit remediation classes and the quote
+engine; no competing scan, paid model or automatic recommendation promotion exists.
+
+`config/cloud-opportunity-policy.json` carries the requested 35/25/20/15/5 initial
+weights, existing supported remediation catalog, null rate and empty effort bands.
+These are heuristics, not validated sales predictions. Identical explicit input
+and evaluation time produce the same breakdown and evidence references. Technical
+impact uses observed severity; observed-but-not-independently-verified evidence
+gets 75/100 evidence quality; unknown service fit/feasibility contribute zero.
+Reviewed per-domain delivery_feasibility/business_service_fit may be supplied in
+the tracked intake; these are explicit owner context, never inferred buying intent.
+Recency is scored against the explicit evaluation timestamp; missing/future dates
+contribute zero. Buyer intent stays unknown and contact_eligible stays false.
+
+Incomplete/missing/speculative/unsupported/duplicate evidence or suppression /
+contact prohibition quarantines a record rather than inventing scope. Every
+scored finding links to its canonical run/check/page. A qualified internal
+proposal includes problem, remediation, dependencies, complexity status, tests,
+limitations, assumptions, exclusions and acceptance criteria. It is not a binding
+quote or an approved send. Existing scope-only drafts remain separate from this
+structured proposal.
+
+Pricing remains **Pricing not configured** until both a rate and explicit effort
+bands for all included defect types are configured. Only then does the existing
+versioned calculate_quote engine generate an indicative NZD band, including its
+existing contingency rules. No default cloud price or site-specific effort is
+invented. The proposal body is content-hashed and old versions stay immutable in
+private prospect records. A review helper records an owner rejection/reason and
+prevents automatic requalification of that audit. Remote owner authentication /
+approval UX remain subsequent work; helper actor input is for trusted callers,
+not an authorization token.
+
+## Current release-gate status after incremental implementation
+
+| Phase | Implemented scope | Gate still open |
+| --- | --- | --- |
+| 0 | Source inventory, dependency map, gaps/backlog | Runtime evidence remains separately tracked |
+| 1 | Private transactional SQLite queue + migrations + backups | Durable hosted destination, independent hosted runs |
+| 2 | Existing permitted-export adapters, canonical dedupe, provenance, review gate | Source-specific live acquisition/identity review |
+| 3 | Canonical evidence -> deterministic score -> versioned proposal, configured quote rules | Real bounded hosted run and configured owner rates/context |
+| 4 | Authenticated loopback owner views and review controls | Remote HTTPS/auth deployment, real mobile browser acceptance |
+| 5 | Exact proposal/message approvals, suppression and sandbox-only transport | Live outreach remains disabled; legal/provider/owner activation gates |
+| 6 | Owner-attested acceptance -> frozen project -> evidence-backed closure | Real accepted customer project and authorized delivery |
+| 7 | Private job history, crash-durable quotas, pause controls, paired restore tests | Deployment security review (formal scan unavailable), durable archive, hosted recovery and production verification |
+
+The logical operational ledger supplements the existing SQLite writer lock; it
+does not replace the local supervisor or introduce a paid always-on service.
+No report private key leaves the owner device and no new storage is activated.
+Independent Supabase/hosting mappings, current quotas and licensing/terms checks
+remain required before provisioning or activation. This is implemented/tested
+software on draft PRs, not a completed production platform.
+
+## Ciphertext index integration
+
+The existing vault remains the canonical encryption/decryption implementation.
+`scripts.report_archive` validates and copies owner-reviewed ciphertext into an
+explicit local archive, then transactionally indexes metadata and immutable audit
+associations through PipelineStore v4. `auditor_toolkit.report_portal` uses the
+existing owner session and pipeline views for ciphertext-only retrieval. It does
+not decrypt, crawl, send, provision storage or change audit qualification.
