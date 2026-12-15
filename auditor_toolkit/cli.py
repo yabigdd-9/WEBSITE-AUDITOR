@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 
 from auditor_toolkit.agency_cli import add_commands, run_command
 from auditor_toolkit.commands import registry
@@ -43,7 +44,7 @@ def main(argv=None) -> int:
 
     # Configure logging
     log_level = getattr(logging, args.log_level.upper(), logging.INFO)
-    setup_logging(level=log_level, json_output=args.json_log)
+    setup_logging(level=log_level, json_output=args.json_log, stream=sys.stderr)
 
     # Handle agency commands
     if args.command in {"revenue", "monthly"}:
