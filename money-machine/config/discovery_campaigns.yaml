@@ -1,0 +1,89 @@
+# Discovery campaign configuration for Canterbury businesses
+# Used by ./mm discover-contacts to find verified emails
+
+campaigns:
+  canterbury_plumbing:
+    name: "Canterbury Plumbing & Gas"
+    region: "Canterbury"
+    queries:
+      - "plumber christchurch"
+      - "plumbing christchurch"
+      - "gas fitter christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 20
+  
+  canterbury_electrical:
+    name: "Canterbury Electrical"
+    region: "Canterbury"
+    queries:
+      - "electrician christchurch"
+      - "electrical services christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 20
+  
+  canterbury_building:
+    name: "Canterbury Building & Construction"
+    region: "Canterbury"
+    queries:
+      - "builder christchurch"
+      - "construction christchurch"
+      - "renovation christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 20
+
+# Email Finder V2 settings
+email_finder:
+  # Only first-party observed emails (from website contact pages)
+  allowed_sources:
+    - "website_contact_page"
+    - "website_footer"
+    - "website_about_page"
+    - "website_privacy_policy"
+  
+  # Verification requirements for VERIFIED_HIGH
+  verification:
+    syntax_check: true
+    mx_check: true
+    smtp_check: false  # Set true only with explicit consent
+    catch_all_detection: true
+    disposable_detection: true
+    business_domain_match: true
+    first_party_observed_required: true
+  
+  # Confidence thresholds
+  confidence_thresholds:
+    VERIFIED_HIGH: 90
+    VERIFIED_MEDIUM: 70
+    CANDIDATE: 50
+  
+  # Disposable email list (auto-refreshed via TLS-verified checksum)
+  disposable_list:
+    auto_refresh: true
+    refresh_interval_days: 7
+    source_url: "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/master/disposable_email_blocklist.conf"
+
+# Consent requirements
+consent:
+  # Human must record permission basis for each contact
+  required_fields:
+    - permission_basis
+    - permission_verified_by
+    - verification_method
+  # Valid permission bases (per UEMA)
+  valid_bases:
+    - "published_business_email"
+    - "direct_consent_given"
+    - "existing_business_relationship"
+    - "legitimate_interest_assessed"
+
+# Suppression settings
+suppression:
+  auto_suppress_on:
+    - "bounce_hard"
+    - "spam_complaint"
+    - "unsubscribe"
+    - "manual_suppress"
+  global_suppression_list: true
