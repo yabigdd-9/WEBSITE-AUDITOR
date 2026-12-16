@@ -4,6 +4,7 @@ Everything is synthetic here: no network, no customer data, no model calls.
 """
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -18,6 +19,22 @@ from scripts.cloud_real_opportunity_trial import (
 
 
 class RealEvidenceReviewTrialTests(unittest.TestCase):
+    def test_audit_cli_starts_without_portal_extras(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; "
+                "sys.modules.update(dict.fromkeys(['argon2', 'fastapi', 'uvicorn'])); "
+                "from auditor_toolkit.cli import main; main(['audit', '--help'])",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        self.assertIn("--max-bytes", result.stdout)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

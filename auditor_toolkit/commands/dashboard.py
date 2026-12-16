@@ -6,8 +6,6 @@ import getpass
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
-from auditor_toolkit.portal import create_app, setup_password
-
 from .base import Command, register_command
 
 
@@ -28,6 +26,8 @@ class DashboardCommand(Command):
         parser.add_argument("--region-config", type=Path, help="Path to region-specific configuration JSON")
 
     def execute(self, args: Namespace) -> int:
+        from auditor_toolkit.portal import create_app, setup_password
+
         region_config = None
         if args.region_config:
             import json
