@@ -41,7 +41,7 @@ HEARTBEAT = STATE / "supervisor.heartbeat"
 LEASE_SECONDS = 300
 
 from supervisor.daemon import rotate_logs  # noqa: E402
-from supervisor.pid import PIDFile  # noqa: E402
+from supervisor.pid import PIDFile, is_process_alive  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -54,22 +54,12 @@ def _pidfile() -> Path:
 def _read_pid() -> int | None:
     try:
         return int(_pidfile().read_text().strip())
-    except Exception:
+    except (OSError, IOError, ValueError):
         return None
 
 
 def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    return is_process_alive(pid)
 
 
 def _is_running() -> int | None:
@@ -111,7 +101,7 @@ def cmd_status(args) -> dict:
     alive = pid is not None and _pid_alive(pid)
     try:
         hb = json.loads(HEARTBEAT.read_text())
-    except Exception:
+    except (OSError, IOError, json.JSONDecodeError):
         hb = None
     return {
         "running": bool(alive),
@@ -236,7 +226,7 @@ def cmd_run_foreground(args) -> int:
         _log({"kind": "supervisor_stop", "pid": pid, "cycles": cycles})
         try:
             lock.release()
-        except Exception:
+        except (RuntimeError, OSError):
             pass
         _pidfile().unlink(missing_ok=True)
     return 0

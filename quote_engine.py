@@ -12,10 +12,12 @@ Usage:
     python3 quote_engine.py --batch audits/
     python3 quote_engine.py --domain example.com --score 45 --defects 8
 """
-import argparse, json, re, sys
+import argparse
+import json
 from datetime import datetime
-from pathlib import Path
-from typing import Any
+
+from auditor_toolkit.actions import artifact_id
+from auditor_toolkit.common import atomic_write_text, workspace_path
 
 # ── pricing tiers (NZD) ────────────────────────────────────────────
 # Hourly rates for different skill levels
@@ -364,9 +366,9 @@ def main():
     args = p.parse_args()
     
     if args.audit_file:
-        data = json.loads(Path(args.audit_file).read_text())
+        data = json.loads(workspace_path(args.audit_file, file_only=True).read_text())
         domain = data.get("domain", "unknown")
-        output_path = args.output or f"outputs/quote_{domain}.html"
+        output_path = args.output or f"outputs/quote_{artifact_id(domain)}.html"
         
         if args.format == "html":
             output = generate_quote_html(data, args.revenue, args.visitors)
@@ -385,19 +387,17 @@ def main():
                 "line_items": [{"defect": d.get("defect"), **estimate_cost(d.get('defect', ''))} for d in defects],
             }, indent=2)
         
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_text(output)
+        atomic_write_text(workspace_path(output_path), output)
         print(f"✅ Quote saved: {output_path}")
         
     elif args.batch:
-        audits_dir = Path(args.batch)
+        audits_dir = workspace_path(args.batch, must_exist=True)
         for aj in sorted(audits_dir.glob("*.json")):
-            data = json.loads(aj.read_text())
+            data = json.loads(workspace_path(aj, file_only=True).read_text())
             domain = data.get("domain", aj.stem)
-            output_path = f"outputs/quote_{domain}.html"
+            output_path = f"outputs/quote_{artifact_id(domain)}.html"
             output = generate_quote_html(data, args.revenue, args.visitors)
-            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(output_path).write_text(output)
+            atomic_write_text(workspace_path(output_path), output)
             print(f"✅ Quote: {domain} → {output_path}")
             
     elif args.domain and args.score is not None:
@@ -409,10 +409,9 @@ def main():
             "evidence": {},
             "meta": {},
         }
-        output_path = args.output or f"outputs/quote_{args.domain}.html"
+        output_path = args.output or f"outputs/quote_{artifact_id(args.domain)}.html"
         output = generate_quote_html(data, args.revenue, args.visitors)
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_text(output)
+        atomic_write_text(workspace_path(output_path), output)
         print(f"✅ Quote saved: {output_path}")
     else:
         p.print_help()

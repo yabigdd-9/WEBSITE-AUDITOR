@@ -2,41 +2,54 @@
 name = "website-auditor"
 version = "4.0.0"
 description = "Evidence-first website auditing for NZ businesses — free, local, zero-paid-inference"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 readme = "README.md"
 license = {text = "MIT"}
 
 # Main dependencies (kept aligned with requirements.txt)
 dependencies = [
+  "keyring>=25.6,<26; sys_platform == 'darwin'",
+  "cryptography>=50.0.2,<51",
   "httpx>=0.28,<1",
   "aiohttp>=3.10",
   "beautifulsoup4>=4.15",
+  "soupsieve>=4,<5",
   "lxml>=6",
   "trafilatura>=2",
   "yarl>=1.25",
   "requests>=2.32",
   "pyyaml>=6",
   "dnspython>=2.6,<3",
+  "pydantic-settings>=2.0",
+  "email-validator>=2.0",
   "phonenumbers>=8.13,<10",
+  "prometheus-client>=0.20",
+  "opentelemetry-exporter-otlp>=1.45,<2",
+  "tldextract>=5.1,<6",
+  "textstat>=0.7,<1",
 ]
 
 [project.scripts]
 wa = "auditor_toolkit.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["auditor_toolkit*", "website_auditor*"]
+include = ["auditor_toolkit*", "website_auditor*", "scripts*"]
 exclude = ["toolkit_tests*", "money-machine*", "deepseek-harness*"]
 
 [tool.setuptools.package-data]
+"website_auditor.revenue" = ["defect_values.csv"]
 auditor_toolkit = ["assets/*.js", "assets/*.txt"]
 
 [project.optional-dependencies]
-browser = ["playwright>=1.51,<2"]
+postgres = ["psycopg[binary]==3.3.3"]
+vault = ["cryptography>=50.0.2,<51"]
+browser = ["playwright>=1.51,<2", "pillow>=12,<14"]
 portal = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "argon2-cffi>=23,<26", "python-multipart>=0.0.18"]
 ai = ["llama-cpp-python>=0.3,<1"]
-smtp = ["aiosmtplib>=3,<4"]
+smtp = ["aiosmtplib>=5.1.2,<6"]
 dev = [
   "pytest>=8.3",
+  "pytest-cov>=4.0",
   "pytest-asyncio>=0.24",
   "ruff>=0.6",
 ]

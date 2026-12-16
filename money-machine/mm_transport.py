@@ -1,8 +1,7 @@
-"""Canonical P14 transport boundary.
+"""Canonical P14 review-only transport boundary.
 
-Current production policy is intentionally preview-only. This module contains no SMTP,
-Gmail, HTTP-send, or provider client. A future live adapter must be separately reviewed
-and must preserve approval, idempotency, suppression, bounce and receipt gates.
+Live email is handled separately by the owner-reviewed Gmail pilot.
+A review packet is not permission to send.
 """
 from __future__ import annotations
 
@@ -13,8 +12,13 @@ import mm_core as core
 
 
 def load_config(path=None):
-    path = Path(path or (Path(__file__).resolve().parent / "config" / "transport.json"))
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    expected_dir = Path(__file__).resolve().parent / "config"
+    if path is None:
+        path = expected_dir / "transport.json"
+    resolved = Path(path).resolve()
+    if not resolved.is_relative_to(expected_dir):
+        raise ValueError(f"Config path escapes allowed directory: {resolved}")
+    doc = json.loads(resolved.read_text(encoding="utf-8"))
     required = {
         "version",
         "enabled",
@@ -28,10 +32,10 @@ def load_config(path=None):
     if set(doc) != required:
         raise ValueError("Transport config must use the canonical schema")
     if doc["provider"] != "none":
-        raise ValueError("No live transport provider is approved in v32")
+        raise ValueError("No live provider is approved for v32 transport")
     if doc["enabled"] is not False or doc["external_send_allowed"] is not False:
-        raise ValueError("v32 transport must remain disabled")
-    if doc["daily_cap"] != 0:
+        raise ValueError("v32 'none' transport must remain disabled")
+    if type(doc["daily_cap"]) is not int or doc["daily_cap"] != 0:
         raise ValueError("Disabled transport daily_cap must be 0")
     if not all(
         doc[name] is True
@@ -42,6 +46,7 @@ def load_config(path=None):
         )
     ):
         raise ValueError("Mandatory transport safety gates cannot be disabled")
+
     return doc
 
 
@@ -56,8 +61,15 @@ def status(path=None):
         "daily_cap": 0,
         "network_send_implementation": False,
         "approval_required": True,
-        "reason": "No live transport adapter is approved in v32.",
+        "reason": "This transport is review-only.",
     }
+
+
+def dispatch(*, execute):
+    """Keep the legacy command available without exposing any live send path."""
+    if execute:
+        raise ValueError("v32 transport is review-only; live dispatch is blocked")
+    return {"status": "DRY_RUN", "note": "Review only; no message was sent."}
 
 
 def preflight_packet(packet):
