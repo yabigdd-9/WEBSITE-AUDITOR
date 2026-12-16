@@ -45,7 +45,7 @@ stored in the plist. The local files are
 
 ```sh
 launchctl print gui/$(id -u)/ai.website-auditor.a2a-gateway
-curl --fail http://127.0.0.1:8094/health
+curl --fail https://127.0.0.1:8094/health
 tail -f /Users/dd/Library/Logs/website-auditor-a2a-gateway-error.log
 ```
 
@@ -60,15 +60,15 @@ To enable it again, bootstrap that plist with `launchctl bootstrap gui/$(id -u)
 LaunchAgent is user-machine setup, not a shared service or a native OmniRoute
 A2A enablement. No provider task is sent just by starting the gateway.
 
-MCP uses stdio and starts on demand from each client. Do not run the stdio command in a terminal intended for normal operator output. Webhooks listen at `http://127.0.0.1:8093` by default; `GET /health` is the local liveness endpoint. Routes are `POST /webhooks/github`, `/webhooks/agent`, `/webhooks/audit`, `/webhooks/provider`, and `/events`. Payload size is capped at 256 KB. The receiver rejects non-loopback binds.
+MCP uses stdio and starts on demand from each client. Do not run the stdio command in a terminal intended for normal operator output. Webhooks listen at `https://127.0.0.1:8093` by default; `GET /health` is the local liveness endpoint. Routes are `POST /webhooks/github`, `/webhooks/agent`, `/webhooks/audit`, `/webhooks/provider`, and `/events`. Payload size is capped at 256 KB. The receiver rejects non-loopback binds.
 
 | Service | Default endpoint | Use |
 | --- | --- | --- |
 | FCC | `http://127.0.0.1:8082` | Claude/Codex compatibility proxy; not the orchestrator |
 | Ollama | `http://127.0.0.1:11434` | Direct local OpenAI-compatible endpoint |
-| Webhook receiver | `http://127.0.0.1:8093` | Local event intake |
+| Webhook receiver | `https://127.0.0.1:8093` | Local event intake |
 | WEBSITE-AUDITOR MCP | stdio | Shared first-party safe tool surface |
-| WEBSITE-AUDITOR A2A gateway | `http://127.0.0.1:8094/a2a` | Repo-owned, loopback-only A2A role gateway; never routes model work through OmniRoute |
+| WEBSITE-AUDITOR A2A gateway | `https://127.0.0.1:8094/a2a` | Repo-owned, loopback-only A2A role gateway; never routes model work through OmniRoute |
 | OmniRoute | `http://127.0.0.1:20128` (discovered local config; override with `OMNIROUTE_BASE_URL`) | Primary router; MCP/A2A status is queried from installed CLI |
 
 `./mm integrations` performs lightweight local process/socket probes only. An installed CLI or configured MCP executable is not proof that it authenticates or successfully serves MCP. GitHub operations should use GitHub MCP; the webhook receiver only accepts signed events.
@@ -128,3 +128,5 @@ The free-role router now reads its canonical in-repo policy at `money-machine/co
 - GitHub's official MCP binary is installed locally at v1.12.2. On this Mac, Claude Desktop's `github` entry invokes `/Users/dd/Library/Application Support/Claude/github-mcp-readonly.sh`, which obtains the existing `gh auth token` only in process memory and starts the server with `--read-only` and toolsets `repos,issues,pull_requests,actions`; no token is stored in the Claude config. A read-only search verified the authenticated connection. Restart Claude Desktop to load the updated config. The selected Obsidian vault's plugin is live on loopback; both the server endpoint and Claude's stdio bridge completed initialization and listed the same 12 tools. The vault remains read-mostly with only `AI-Review/**` writable. Ollama 0.34.3 is installed, but service startup is pending because the existing `~/.ollama` symlink points to an unmounted `/Volumes/LLM-USB`; do not replace it without choosing a storage location. OmniRoute is running at the discovered loopback URL, while its MCP and native A2A remain disabled.
 
 Runtime job/event history remains in SQLite. Obsidian mirrors operator summaries only and cannot authorize actions. Network audit fetches, if executed by the pre-existing workers, remain subject to their current network/politeness controls.
+
+Both loopback listeners require MM_LOCAL_TLS_CERT and MM_LOCAL_TLS_KEY pointing to a certificate chain and private key. Use a certificate valid for the loopback address and trust its issuing CA in the client and health probe environment.

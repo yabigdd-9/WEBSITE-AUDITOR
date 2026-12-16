@@ -7,7 +7,8 @@ both the gateway and the external-free route are explicitly opted in.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from integrations.local_tls import tls_server
 import json
 import hashlib
 import os
@@ -212,9 +213,10 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def _reply(self, status: int, value: dict):
-        raw = json.dumps(value, separators=(",", ":")).encode()
+        raw = json.dumps(value, separators=(",", ":")).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026").encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -226,8 +228,8 @@ class Handler(BaseHTTPRequestHandler):
                               "paid_allowed": False, "max_cost_usd": 0})
         elif self.path == "/.well-known/agent.json":
             host, port = self.server.server_address[:2]
-            shown_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
-            self._reply(200, _agent_card(f"http://{shown_host}:{port}"))
+            shown_host = "[::1]" if host == "::1" else host
+            self._reply(200, _agent_card(f"https://{shown_host}:{port}"))
         else:
             self._reply(404, {"error": {"code": -32004, "message": "not_found"}})
 
@@ -289,9 +291,10 @@ def serve(host: str | None = None, port: int | None = None):
         raise ValueError("A2A gateway must bind to loopback")
     if not os.environ.get("MM_A2A_GATEWAY_TOKEN"):
         raise ValueError("MM_A2A_GATEWAY_TOKEN is required; configure it in the process environment or keychain")
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = tls_server(host, port, Handler)
+    display_host = "[::1]" if host == "::1" else host
     server.daemon_threads = True
-    print(json.dumps({"status": "listening", "endpoint": f"http://{host}:{port}",
+    print(json.dumps({"status": "listening", "endpoint": f"https://{display_host}:{port}",
                       "paid_allowed": False, "max_cost_usd": 0}), flush=True)
     server.serve_forever()
 

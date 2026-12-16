@@ -19,6 +19,16 @@ TAXONOMY = {
     "seo_content": {"page", "schema", "hygiene", "links", "metadata"},
 }
 
+ROOT_CAUSES = {
+    "browser_runtime": "client_runtime_failure",
+    "availability": "origin_or_delivery_failure",
+    "visual_layout": "responsive_or_layout_system_failure",
+    "accessibility": "accessible_interface_contract_failure",
+    "conversion": "journey_or_contact_friction",
+    "security_trust": "security_delivery_configuration_gap",
+    "seo_content": "content_discovery_configuration_gap",
+}
+
 SEVERITY_IMPACT = {
     "browser_runtime": 0.8,
     "availability": 1.0,

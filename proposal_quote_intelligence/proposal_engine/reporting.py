@@ -39,7 +39,7 @@ class ReportingEngine:
     def __init__(self, template_dir: str = "templates/proposals"):
         self.template_dir = template_dir
         if JINJA2_AVAILABLE:
-            self.jinja_env = Environment(loader=FileSystemLoader(template_dir))
+            self.jinja_env = Environment(loader=FileSystemLoader(template_dir), autoescape=True)
         else:
             self.jinja_env = None
 
