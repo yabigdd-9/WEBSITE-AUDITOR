@@ -7,7 +7,6 @@ SMTP RCPT probe is opt-in (SMTP_PROBE=1) and rate-limited; default = DNS-only + 
 from __future__ import annotations
 
 import os
-import socket
 from pathlib import Path
 
 BLOCKLIST = set()
@@ -26,15 +25,20 @@ BLOCKLIST |= {"mailinator.com", "tempmail.com", "10minutemail.com", "guerrillama
 
 
 def _mx_ok(domain: str) -> bool:
-    try:
-        import dns.resolver
-        return bool(dns.resolver.resolve(domain, "MX", lifetime=5))
-    except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout, dns.exception.DNSException):
-        try:  # fallback: domain resolves at all
-            socket.getaddrinfo(domain, 25, timeout=5)
-            return True
-        except (socket.gaierror, socket.timeout):
+    import dns.resolver
+
+    # Only a missing MX record permits implicit address fallback.
+    for record_type in ("MX", "A", "AAAA"):
+        try:
+            records = dns.resolver.resolve(domain, record_type, lifetime=5)
+        except dns.resolver.NoAnswer:
+            continue
+        except dns.exception.DNSException:
             return False
+        if record_type == "MX":
+            return any(str(record.exchange) != "." for record in records)
+        return bool(records)
+    return False
 
 
 def verify_local(email: str, first_party_source: bool = False, probe_smtp: bool = False) -> dict:
