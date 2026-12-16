@@ -187,3 +187,49 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - ✅ **SearXNG local integration verified**: Service running at `127.0.0.1:8888` (granian/WSGI, Python 3.11). `./mm discover-search --query "plumber christchurch" --region Canterbury --endpoint http://127.0.0.1:8888 --dry-run` returns 20 candidates (all deduplicated against existing DB). Discovery test suite: 13 passed.
 - ✅ **Test suite status**: Toolkit 570 passed / 9 skipped (baseline re-verified). Money-machine 314 passed / 23 skipped (1 expected failure `test_discover_search_cli_prints_typed_block` — requires SearXNG absent; service is running in this env). Acceptance suite: 56 passed / 2 skipped. Browser E2E: 2 passed.
 - 📝 **CURRENT_STATE.md updated** with this closeout record.
+
+---
+
+## v33 Execution Planning (2026-12-17)
+
+**Status:** PLANNING — awaiting integrator approval to begin
+
+**Canonical branch for v33:** `upgrade/v33-execution` (to be created from master)
+
+**v33 Candidates (from CURRENT_STATE.md v32 closeout):**
+1. Host SearXNG-backed discovery runs feeding real prospect acquisition (operator-configured sources)
+2. Pipeline audit worker pass over remaining DISCOVERED rows queued in P5
+3. First real customer-facing cycle after: operator approval per prospect, quote sign-off, send path explicitly enabled (currently fail-closed)
+
+**Plan Document:** `INTEGRATOR_TASK_LIST_V33.md` — 27 agent-executable tasks across 3 workpaths with 13 human gates
+
+### Workpath A: SearXNG Discovery Campaigns
+- Define campaign configuration schema (`config/discovery_campaigns.yaml`)
+- Implement campaign runner CLI (`mm discover-campaign`)
+- Add campaign result persistence (`state/discovery-campaigns/`)
+- Add SearXNG health check to `./mm doctor`
+- Create 3 pilot campaign configs (NZ trade/services queries × regions)
+- **Human Gate A8:** Integrator approves pilot campaign configs before first run
+
+### Workpath B: Pipeline Audit Worker Pass (DISCOVERED → DEMO_READY)
+- Verify identity/audit/qualification/contact/preparation handlers for new SearXNG candidates
+- Add pipeline progress CLI (`mm pipeline-status`)
+- Add dead-letter triage CLI (`mm dead-letter`)
+- Add circuit breaker status to `mm health`
+- Create integration test for full DISCOVERED→DEMO_READY flow
+- **Human Gate B11:** Integrator approves qualification thresholds
+- **Human Gate B12:** Integrator approves pilot "no email required" policy (technical ≥10 → VERIFIED)
+
+### Workpath C: First Customer-Facing Cycle (Human-Gated)
+- Prospect selection, audit packet, quote, consent, approval, send enable/execute CLIs
+- **Human Gates C10-C16:** Operator (Dion) approves per prospect: selection, audit packet, quote, consent basis, draft message, send enable, send execute
+- **Human Gate C17:** Integrator closes pilot cycle review
+
+### Cross-Cutting
+- v33 regression test suite
+- Zero paid model call verification
+- Daily report safety attestation updates
+- Alert rules for v33 operations
+- **Human Gate X6:** Integrator approves 24h+ soak test plan
+
+**Next Action:** Create `upgrade/v33-execution` branch, begin Workpath A tasks A1-A5.
