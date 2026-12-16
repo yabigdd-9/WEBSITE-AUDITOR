@@ -4,7 +4,9 @@ Registers all audit checks and provides lookup.
 """
 
 from typing import Dict, List, Type
+
 from .checks.base import BaseCheck
+
 
 class AuditRegistry:
     def __init__(self):

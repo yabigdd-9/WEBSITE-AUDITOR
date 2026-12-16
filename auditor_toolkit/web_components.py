@@ -1,6 +1,7 @@
 """Shared web components for auditor toolkit."""
 from pathlib import Path
 
+
 def generate_web_calculator_html() -> str:
     """Generates the interactive ROI calculator HTML/JS."""
     # (Content extracted from calculator.py's generate_web_calculator function)
