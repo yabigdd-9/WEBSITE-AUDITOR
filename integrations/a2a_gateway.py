@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from integrations.local_tls import tls_server
+import html
 import json
 import hashlib
 import os
@@ -22,8 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MM = ROOT / "money-machine"
 ROUTER_SCRIPT = MM / "scripts" / "free_role_router.py"
 ROUTING_CONFIG = MM / "config" / "routing.yaml"
-if str(ROUTER_SCRIPT.parent) not in sys.path:
-    sys.path.insert(0, str(ROUTER_SCRIPT.parent))
+for directory in (MM, ROUTER_SCRIPT.parent):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
 
 MAX_BODY = 32_000
 MAX_PROMPT = 24_000
@@ -213,7 +215,10 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def _reply(self, status: int, value: dict):
-        raw = json.dumps(value, separators=(",", ":")).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026").encode()
+        # Encode HTML metacharacters as JSON escapes so clients recover the exact RPC ID.
+        escaped = html.escape(json.dumps(value, separators=(",", ":")), quote=False)
+        raw = (escaped.replace("&lt;", r"\u003c").replace("&gt;", r"\u003e")
+               .replace("&amp;", r"\u0026").encode("utf-8"))
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("X-Content-Type-Options", "nosniff")
