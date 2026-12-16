@@ -22,9 +22,7 @@ jobs:
       - run: python -m scripts.install_reviewed_package
       - run: python -m pytest toolkit_tests/test_hosted_portal.py toolkit_tests/test_checkpoint_cutover.py toolkit_tests/test_postgres_store.py toolkit_tests/test_approval_controls.py -q --cov=auditor_toolkit.hosted_portal --cov=scripts.portal_auth_store --cov=scripts.checkpoint_to_postgres --cov=scripts.fetch_migration_checkpoint --cov=scripts.cloud_storage_runner --cov-report=term-missing
       - run: ruff check auditor_toolkit/hosted_portal.py scripts/portal_auth_store.py scripts/checkpoint_to_postgres.py scripts/fetch_migration_checkpoint.py scripts/cloud_storage_runner.py toolkit_tests/test_hosted_portal.py toolkit_tests/test_checkpoint_cutover.py
-      - name: Build dashboard using the public Python image
-        env:
-          DOCKER_CONFIG: ${{ runner.temp }}/public-docker
+      - name: Build dashboard with an isolated Docker configuration
         run: |
-          mkdir -p "$DOCKER_CONFIG"
-          docker build --file deploy/owner-dashboard/Dockerfile --tag owner-dashboard-ci .
+          config_dir=$(mktemp -d "$RUNNER_TEMP/dashboard-docker.XXXXXX")
+          DOCKER_CONFIG="$config_dir" docker build --file deploy/owner-dashboard/Dockerfile --tag owner-dashboard-ci .
