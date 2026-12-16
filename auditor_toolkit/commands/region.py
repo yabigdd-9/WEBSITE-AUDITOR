@@ -55,8 +55,7 @@ class RegionCommand(Command):
 
     def execute(self, args: Namespace) -> int:
         if args.region_command == "list":
-            self._cmd_list(args)
-            return 0
+            return self._cmd_list(args)
         elif args.region_command == "create":
             return self._cmd_create(args)
         elif args.region_command == "config":
@@ -65,13 +64,16 @@ class RegionCommand(Command):
             return self._cmd_delete(args)
         return 1
 
-    def _cmd_list(self, args: Namespace) -> None:
+    def _cmd_list(self, args: Namespace) -> int:
         output_root = args.output_root.resolve()
         regions_dir = output_root / "regions"
 
+        if regions_dir.exists() and not regions_dir.is_dir():
+            print("Expected a directory for region configuration")
+            return 1
         if not regions_dir.is_dir():
             print("No regions configured (single-region mode)")
-            return
+            return 0
 
         regions = []
         for region_dir in regions_dir.iterdir():
@@ -88,7 +90,7 @@ class RegionCommand(Command):
 
         if not regions:
             print("No regions configured")
-            return
+            return 0
 
         print("Configured regions:")
         for r in sorted(regions, key=lambda x: x["name"]):
@@ -98,6 +100,7 @@ class RegionCommand(Command):
             if r["config_configured"]:
                 status.append("config")
             print(f"  {r['name']} [{', '.join(status) if status else 'empty'}]")
+        return 0
 
     def _cmd_create(self, args: Namespace) -> int:
         from auditor_toolkit.portal import setup_password

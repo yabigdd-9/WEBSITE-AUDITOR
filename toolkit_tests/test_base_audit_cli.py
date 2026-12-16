@@ -53,3 +53,12 @@ def test_portal_commands(tmp_path, monkeypatch, capsys):
     assert invoke("region", "list") == 0
     assert "west [" in capsys.readouterr().out
     assert invoke("region", "config", "--region", "west") == 0
+
+
+def test_region_list_rejects_file(tmp_path):
+    from argparse import Namespace
+
+    from auditor_toolkit.commands.region import RegionCommand
+
+    (tmp_path / "regions").touch()
+    assert RegionCommand()._cmd_list(Namespace(output_root=tmp_path)) == 1
