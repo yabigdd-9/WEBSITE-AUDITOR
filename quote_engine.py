@@ -12,13 +12,12 @@ Usage:
     python3 quote_engine.py --batch audits/
     python3 quote_engine.py --domain example.com --score 45 --defects 8
 """
-import argparse, json, re, sys
+import argparse
+import json
 from datetime import datetime
-from pathlib import Path
 
 from auditor_toolkit.actions import artifact_id
 from auditor_toolkit.common import atomic_write_text, workspace_path
-from typing import Any
 
 # ── pricing tiers (NZD) ────────────────────────────────────────────
 # Hourly rates for different skill levels

@@ -12,7 +12,8 @@ Usage:
     python3 scope_of_work.py --batch audits/
     python3 scope_of_work.py --domain example.com --score 45 --defects 8
 """
-import argparse, json, re
+import argparse
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
