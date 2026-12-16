@@ -11,6 +11,14 @@ from auditor_toolkit.common import atomic_write_json
 
 from .base import Command, register_command
 
+DEFAULT_ROOT = "outputs/toolkit"
+
+
+REGION_HELP = "Region identifier"
+
+
+CONFIG_FILE = "region-config.json"
+
 
 class RegionCommand(Command):
     """Manage multi-region portal configurations."""
@@ -23,31 +31,32 @@ class RegionCommand(Command):
 
         # list subcommand
         list_parser = sub.add_parser("list", help="List all configured regions")
-        list_parser.add_argument("--output-root", default="outputs/toolkit", type=Path)
+        list_parser.add_argument("--output-root", default=DEFAULT_ROOT, type=Path)
 
         # create subcommand
         create_parser = sub.add_parser("create", help="Create a new region")
-        create_parser.add_argument("--output-root", default="outputs/toolkit", type=Path)
-        create_parser.add_argument("--region", required=True, help="Region identifier")
+        create_parser.add_argument("--output-root", default=DEFAULT_ROOT, type=Path)
+        create_parser.add_argument("--region", required=True, help=REGION_HELP)
         create_parser.add_argument("--password", help="Portal password (will prompt if not provided)")
         create_parser.add_argument("--config", type=Path, help="Region-specific configuration JSON")
 
         # config subcommand
         config_parser = sub.add_parser("config", help="View or update region configuration")
-        config_parser.add_argument("--output-root", default="outputs/toolkit", type=Path)
-        config_parser.add_argument("--region", required=True, help="Region identifier")
+        config_parser.add_argument("--output-root", default=DEFAULT_ROOT, type=Path)
+        config_parser.add_argument("--region", required=True, help=REGION_HELP)
         config_parser.add_argument("--set", type=Path, help="JSON file with configuration to set")
         config_parser.add_argument("--show", action="store_true", help="Show current configuration")
 
         # delete subcommand
         delete_parser = sub.add_parser("delete", help="Delete a region")
-        delete_parser.add_argument("--output-root", default="outputs/toolkit", type=Path)
-        delete_parser.add_argument("--region", required=True, help="Region identifier")
+        delete_parser.add_argument("--output-root", default=DEFAULT_ROOT, type=Path)
+        delete_parser.add_argument("--region", required=True, help=REGION_HELP)
         delete_parser.add_argument("--force", action="store_true", help="Skip confirmation")
 
     def execute(self, args: Namespace) -> int:
         if args.region_command == "list":
-            return self._cmd_list(args)
+            self._cmd_list(args)
+            return 0
         elif args.region_command == "create":
             return self._cmd_create(args)
         elif args.region_command == "config":
@@ -56,19 +65,19 @@ class RegionCommand(Command):
             return self._cmd_delete(args)
         return 1
 
-    def _cmd_list(self, args: Namespace) -> int:
+    def _cmd_list(self, args: Namespace) -> None:
         output_root = args.output_root.resolve()
         regions_dir = output_root / "regions"
 
         if not regions_dir.is_dir():
             print("No regions configured (single-region mode)")
-            return 0
+            return
 
         regions = []
         for region_dir in regions_dir.iterdir():
             if region_dir.is_dir():
                 auth_file = region_dir / "portal-auth.json"
-                config_file = region_dir / "region-config.json"
+                config_file = region_dir / CONFIG_FILE
                 has_auth = auth_file.is_file()
                 has_config = config_file.is_file()
                 regions.append({
@@ -79,7 +88,7 @@ class RegionCommand(Command):
 
         if not regions:
             print("No regions configured")
-            return 0
+            return
 
         print("Configured regions:")
         for r in sorted(regions, key=lambda x: x["name"]):
@@ -89,7 +98,6 @@ class RegionCommand(Command):
             if r["config_configured"]:
                 status.append("config")
             print(f"  {r['name']} [{', '.join(status) if status else 'empty'}]")
-        return 0
 
     def _cmd_create(self, args: Namespace) -> int:
         from auditor_toolkit.portal import setup_password
@@ -111,7 +119,7 @@ class RegionCommand(Command):
         # Write config if provided
         if args.config:
             config = json.loads(args.config.read_text())
-            atomic_write_json(region_dir / "region-config.json", config)
+            atomic_write_json(region_dir / CONFIG_FILE, config)
             print(f"Applied region configuration from {args.config}")
 
         print(f"Created region '{args.region}' at {region_dir}")
@@ -121,7 +129,7 @@ class RegionCommand(Command):
     def _cmd_config(self, args: Namespace) -> int:
         output_root = args.output_root.resolve()
         region_dir = output_root / "regions" / args.region
-        config_file = region_dir / "region-config.json"
+        config_file = region_dir / CONFIG_FILE
 
         if not region_dir.is_dir():
             print(f"Region '{args.region}' does not exist")

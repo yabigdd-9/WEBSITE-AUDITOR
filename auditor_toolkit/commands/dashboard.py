@@ -26,6 +26,9 @@ class DashboardCommand(Command):
         parser.add_argument("--region-config", type=Path, help="Path to region-specific configuration JSON")
 
     def execute(self, args: Namespace) -> int:
+        if not args.set_password and not 1 <= args.port <= 65535:
+            print("Dashboard port must be between 1 and 65535")
+            return 1
         from auditor_toolkit.portal import create_app, setup_password
 
         region_config = None
