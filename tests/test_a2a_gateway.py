@@ -149,14 +149,19 @@ def test_http_endpoint_requires_bearer_and_exposes_no_secret(monkeypatch):
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    body = json.dumps({"jsonrpc": "2.0", "id": "test", "method": "tasks.create", "params": valid_params()}).encode()
+    body = json.dumps({"jsonrpc": "2.0", "id": "<rpc>&amp;&lt;", "method": "tasks.create", "params": valid_params()}).encode()
     try:
         req = Request(base + "/a2a", data=body, headers={"Content-Type": "application/json"}, method="POST")
         with pytest.raises(HTTPError) as error:
             urlopen(req)
         assert error.value.code == 401
         req = Request(base + "/a2a", data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"}, method="POST")
-        response = json.load(urlopen(req))
+        with urlopen(req) as reply:
+            assert reply.headers["X-Content-Type-Options"] == "nosniff"
+            raw = reply.read()
+        assert b"<" not in raw and b"&" not in raw
+        response = json.loads(raw)
+        assert response["id"] == "<rpc>&amp;&lt;"
         assert response["result"]["status"]["state"] == "completed"
         assert response["result"]["result"]["cost_usd"] == 0
         health = json.load(urlopen(base + "/health"))

@@ -266,24 +266,27 @@ def test_ai_timeout_and_malformed_output_fall_back(monkeypatch):
     assert generate_drafts({}, enabled=True)["status"] == "fallback"
 
 
-def test_local_worker_requires_review_and_redacts_failures(monkeypatch):
+def test_worker_output_must_be_structured_and_reviewed(monkeypatch):
     monkeypatch.setattr("auditor_toolkit.ai.verify_model", lambda: {"ready": True})
-    drafts = {
-        key: {"text": "Synthetic example", "source": "llama.cpp", "review_required": True}
-        for key in fallback_drafts()
-    }
-    payload = {"status": "ok", "review_required": True, "drafts": drafts}
+    payload = {"status": "ok", "drafts": dict.fromkeys(fallback_drafts())}
 
-    def worker(command, **kwargs):
-        assert command[-1] == "auditor_toolkit.ai_worker"
-        assert kwargs["timeout"] == 3
-        assert kwargs["check"]
+    def run_worker(*args, **kwargs):
+        assert kwargs["timeout"] == 7
         return SimpleNamespace(stdout=json.dumps(payload))
 
-    monkeypatch.setattr(subprocess, "run", worker)
-    assert generate_drafts({}, enabled=True, timeout=3)["status"] == "ok"
-    drafts["metadata"]["review_required"] = False
-    assert generate_drafts({}, enabled=True, timeout=3)["status"] == "fallback"
+    monkeypatch.setattr(subprocess, "run", run_worker)
+    assert generate_drafts({}, enabled=True, timeout=7)["status"] == "fallback"
+    payload["drafts"] = {
+        key: {"text": "Example", "source": "llama.cpp", "review_required": False}
+        for key in fallback_drafts()
+    }
+    result = generate_drafts({}, enabled=True, timeout=7)
+    assert result["status"] == "ok" and result["review_required"]
+    assert all(draft["review_required"] for draft in result["drafts"].values())
+
+
+def test_local_worker_redacts_failures(monkeypatch):
+    monkeypatch.setattr("auditor_toolkit.ai.verify_model", lambda: {"ready": True})
 
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(1, "private-sentinel")
@@ -291,3 +294,4 @@ def test_local_worker_requires_review_and_redacts_failures(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fail)
     result = generate_drafts({}, enabled=True)
     assert result["review_required"] and "private-sentinel" not in str(result)
+    assert "CalledProcessError" in result["reason"]

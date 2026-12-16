@@ -1,7 +1,8 @@
 """Loopback-only, bounded webhook receiver with SQLite event deduplication."""
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from integrations.local_tls import tls_server
 import hashlib
 import hmac
 import json
@@ -70,9 +71,10 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def _reply(self, status, data):
-        raw = json.dumps(redact(data), separators=(",", ":")).encode()
+        raw = json.dumps(redact(data), separators=(",", ":")).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026").encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -115,9 +117,10 @@ def serve(host: str | None = None, port: int | None = None):
     port = int(port or os.environ.get("MM_WEBHOOK_PORT", "8093"))
     if host not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("Webhook receiver must bind to loopback")
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = tls_server(host, port, Handler)
+    display_host = "[::1]" if host == "::1" else host
     server.daemon_threads = True
-    print(json.dumps({"status": "listening", "endpoint": f"http://{host}:{port}", "external_sends": 0}), flush=True)
+    print(json.dumps({"status": "listening", "endpoint": f"https://{display_host}:{port}", "external_sends": 0}), flush=True)
     server.serve_forever()
 
 

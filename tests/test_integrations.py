@@ -104,7 +104,7 @@ def test_integration_status_masks_credentials(monkeypatch):
     assert next(x for x in status["integrations"] if x["name"] == "OmniRoute MCP")["health"] == "not_configured"
     assert next(x for x in status["integrations"] if x["name"] == "OmniRoute A2A")["health"] == "not_configured"
     gateway = next(x for x in status["integrations"] if x["name"] == "WEBSITE-AUDITOR A2A gateway")
-    assert gateway["endpoint"] == "http://127.0.0.1:8094"
+    assert gateway["endpoint"] == "https://127.0.0.1:8094"
     assert gateway["safety"]["max_cost_usd"] == 0
 
 

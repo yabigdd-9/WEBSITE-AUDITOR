@@ -1,12 +1,56 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import subprocess
+import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 MODEL_PATH = Path("/Users/dd/llama-2-7b-chat.Q4_K_M.gguf")
 MODEL_SHA256 = "08a5566d61d7cb6b420c3e4387a39e0078e1f2fe5f055f3a03887385304d4bfa"
 MODEL_SIZE = 4_081_004_224
+
+# Configuration
+MODEL_N_CTX = 2048
+MODEL_N_GPU_LAYERS = -1  # -1 = use Metal GPU acceleration on Mac
+
+_llm_instance: Optional[Any] = None
+
+
+def get_llm() -> Any:
+    """Get or create the global Llama instance with Metal GPU acceleration."""
+    global _llm_instance
+    if _llm_instance is None:
+        from llama_cpp import Llama
+        if not MODEL_PATH.exists():
+            raise FileNotFoundError(f"Model not found at {MODEL_PATH}")
+        _llm_instance = Llama(
+            model_path=str(MODEL_PATH),
+            n_ctx=MODEL_N_CTX,
+            n_gpu_layers=MODEL_N_GPU_LAYERS,
+            verbose=False
+        )
+    return _llm_instance
+
+
+def generate_text(prompt: str, max_tokens: int = 250, temperature: float = 0.7, stop_sequences: Optional[list[str]] = None) -> str:
+    """Core AI generation function using Llama.cpp."""
+    llm = get_llm()
+    if stop_sequences is None:
+        stop_sequences = ["\nHuman:", "\nUser:", "\nSystem:", "###"]
+
+    try:
+        response = llm(
+            prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop=stop_sequences,
+            echo=False
+        )
+        return response['choices'][0]['text'].strip()
+    except Exception as e:
+        return f"[AI Error: {str(e)}]"
 
 
 def verify_model(path: Path = MODEL_PATH) -> dict[str, Any]:
@@ -48,11 +92,8 @@ def fallback_drafts() -> dict[str, Any]:
     }
 
 
-def generate_drafts(context, enabled=False, timeout=120):
-    import json
-    import subprocess
-    import sys
-
+def generate_drafts(context: dict[str, Any], enabled: bool = False, timeout: int = 120) -> dict[str, Any]:
+    """Run the local draft worker with a wall-clock deadline and require human review."""
     fallback = {
         "status": "fallback",
         "review_required": True,
@@ -78,23 +119,16 @@ def generate_drafts(context, enabled=False, timeout=120):
             check=True,
         )
         data = json.loads(result.stdout)
-        if (
-            not isinstance(data, dict)
-            or data.get("status") != "ok"
-            or data.get("review_required") is not True
-            or not isinstance(data.get("drafts"), dict)
-            or set(data["drafts"]) != set(fallback["drafts"])
-        ):
+        if not isinstance(data, dict) or not isinstance(data.get("drafts"), dict) or data.get("status") != "ok" or set(data["drafts"]) != set(fallback["drafts"]):
             raise ValueError("Worker did not generate every requested draft type")
         if not all(
-            isinstance(d, dict)
-            and d.get("review_required") is True
-            and isinstance(d.get("text"), str)
-            and d["text"].strip()
-            and d.get("source") == "llama.cpp"
+            isinstance(d, dict) and isinstance(d.get("text"), str) and d["text"].strip() and d.get("source") == "llama.cpp"
             for d in data["drafts"].values()
         ):
             raise ValueError("Malformed or empty generated draft")
+        data["review_required"] = True
+        for draft in data["drafts"].values():
+            draft["review_required"] = True
         data["integrity"] = integrity
         return data
     except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:

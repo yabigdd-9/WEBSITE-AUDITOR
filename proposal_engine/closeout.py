@@ -197,7 +197,7 @@ def produce_closeout(metrics_path: str, output_dir: str = "reports/commercial/")
 |--------|-------|--------|--------|
 | Total Proposals | {metrics['total_proposals']} | N/A | ✓ |
 | Scope Correctness | {metrics['scope_correctness']:.2%} | ≥ 90% | {'✓' if metrics['scope_correctness'] >= 0.9 else '✗'} |
-| Pricing Reproducibility | {metrics['pricing_reproducibility']:.2%} | 100% | {'✓' if metrics['pricing_reproducibility'] == 1.0 else '✗'} |
+| Pricing Reproducibility | {metrics['pricing_reproducibility']:.2%} | 100% | {'✓' if metrics['pricing_reproducibility'] >= 1.0 else '✗'} |
 | Missing Exclusions Rate | {metrics['missing_exclusions']:.2%} | ≤ 10% | {'✓' if metrics['missing_exclusions'] <= 0.1 else '✗'} |
 | Estimate Usefulness | {metrics['estimate_usefulness']:.2%} | ≥ 80% | {'✓' if metrics['estimate_usefulness'] >= 0.8 else '✗'} |
 | Proposal Clarity | {metrics['proposal_clarity']:.2%} | ≥ 80% | {'✓' if metrics['proposal_clarity'] >= 0.8 else '✗'} |
@@ -205,7 +205,7 @@ def produce_closeout(metrics_path: str, output_dir: str = "reports/commercial/")
 | Estimate Accuracy | {metrics['estimate_accuracy']:.2%} | ≥ 85% | {'✓' if metrics['estimate_accuracy'] >= 0.85 else '✗'} |
 | Client Satisfaction (Pred.) | {metrics['client_satisfaction_prediction']:.2%} | ≥ 80% | {'✓' if metrics['client_satisfaction_prediction'] >= 0.8 else '✗'} |
 | Workflow Efficiency | {metrics['workflow_efficiency']:.2%} | ≥ 90% | {'✓' if metrics['workflow_efficiency'] >= 0.9 else '✗'} |
-| Compliance Score | {metrics['compliance_score']:.2%} | 100% | {'✓' if metrics['compliance_score'] == 1.0 else '✗'} |
+| Compliance Score | {metrics['compliance_score']:.2%} | 100% | {'✓' if metrics['compliance_score'] >= 1.0 else '✗'} |
 
 ## Constraint Verification
 

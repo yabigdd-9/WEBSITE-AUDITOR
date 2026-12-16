@@ -32,7 +32,7 @@ def _http(url: str, path: str = "/", timeout: float = 0.75) -> tuple[str, str | 
 def _loopback_http(url: str, path: str, timeout: float = 0.75) -> tuple[str, str | None]:
     from urllib.parse import urlsplit
     parsed = urlsplit(url)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1", "localhost"}:
+    if parsed.scheme != "https" or parsed.hostname not in {"127.0.0.1", "::1", "localhost"}:
         return "blocked_non_loopback", "non_loopback_endpoint"
     return _http(url, path, timeout)
 
@@ -120,8 +120,8 @@ def integrations_status() -> dict:
     # The installed local OmniRoute config was discovered to point at port 20128.
     # Honor an explicit override, otherwise probe only this verified loopback default.
     omni = os.environ.get("OMNIROUTE_BASE_URL", "http://127.0.0.1:20128")
-    hook = os.environ.get("MM_WEBHOOK_BASE_URL", "http://127.0.0.1:8093")
-    a2a_gateway = os.environ.get("MM_A2A_GATEWAY_BASE_URL", "http://127.0.0.1:8094")
+    hook = os.environ.get("MM_WEBHOOK_BASE_URL", "https://127.0.0.1:8093")
+    a2a_gateway = os.environ.get("MM_A2A_GATEWAY_BASE_URL", "https://127.0.0.1:8094")
     checks = [
         ("Hermes", None, "local CLI", "Cline delegation and MCP client", lambda: _command("hermes")),
         ("Cline", None, "local CLI", "local coding agent", lambda: _command("cline")),
@@ -132,7 +132,7 @@ def integrations_status() -> dict:
         ("GitHub MCP", "github-mcp-server", "stdio", "official GitHub MCP; read-only mode in project examples", lambda: _command("github-mcp-server")),
         ("Obsidian MCP", os.environ.get("OBSIDIAN_MCP_URL", "http://127.0.0.1:8765/mcp"), "streamable-http", "Vault as MCP plugin; selected vault", lambda: _tcp(os.environ.get("OBSIDIAN_MCP_URL", "http://127.0.0.1:8765/mcp"))),
         ("WEBSITE-AUDITOR MCP", "stdio", "stdio", "bounded first-party server available; client connection not asserted", lambda: ("available", None)),
-        ("Webhook receiver", hook, "http", "loopback event receiver", lambda: _tcp(hook)),
+        ("Webhook receiver", hook, "https", "loopback event receiver", lambda: _loopback_http(hook, "/health")),
         ("WEBSITE-AUDITOR A2A gateway", a2a_gateway, "A2A JSON-RPC", "repo-owned role gateway; free-role router only", lambda: _loopback_http(a2a_gateway, "/health")),
     ]
     items = []
