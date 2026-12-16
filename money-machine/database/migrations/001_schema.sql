@@ -72,3 +72,14 @@ CREATE INDEX IF NOT EXISTS mm_deal_queue ON mm_deals(stage,due);
 CREATE UNIQUE INDEX IF NOT EXISTS mm_one_initial ON mm_messages(business_id) WHERE kind='initial';
 CREATE UNIQUE INDEX IF NOT EXISTS mm_unique_send_receipt ON mm_messages(send_receipt) WHERE send_receipt IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS mm_unique_proposal_receipt ON mm_proposals(send_receipt) WHERE send_receipt IS NOT NULL;
+-- Local measurements shared with the operator dashboard.
+CREATE TABLE IF NOT EXISTS mm_learning(
+    id INTEGER PRIMARY KEY,
+    pattern TEXT NOT NULL,
+    expected TEXT NOT NULL,
+    actual TEXT NOT NULL,
+    evidence_ref TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1),
+    recommended_change TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);

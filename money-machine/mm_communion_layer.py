@@ -5,8 +5,16 @@ gratitude resonance calculation, and offering mindset assessment.
 import json
 import sqlite3
 import math
-from mm_core import now, connect
+from mm_core import now
 from typing import Dict, Any
+
+INSERT_LEARNING = """
+INSERT INTO mm_learning(
+    pattern, expected, actual, evidence_ref,
+    confidence, recommended_change, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+"""
+
 
 def measure_business_relational_depth(
     conn: sqlite3.Connection,
@@ -19,7 +27,7 @@ def measure_business_relational_depth(
     by recognizing the intrinsic worth beyond economic transaction value.
 
     Args:
-        conn: Database connection
+        conn: Caller-owned connection. The caller commits or rolls back.
         business_id: Unique identifier for the business
         interaction_metrics: Dictionary of interaction metrics (frequency, duration, quality, etc.)
 
@@ -31,30 +39,23 @@ def measure_business_relational_depth(
         depth_score = _calculate_relational_depth(business_id, interaction_metrics)
 
         # Store the relational depth measurement
-        with contextlib.closing(connect()) as conn:
-            conn.execute('''
-                INSERT INTO mm_learning(
-                    pattern, expected, actual, evidence_ref,
-                    confidence, recommended_change, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                f"relational_depth_{business_id}",
-                "measure_business_connection_depth",
-                json.dumps({
-                    "business_id": business_id,
-                    "interaction_metrics": interaction_metrics,
-                    "relational_depth": depth_score,
-                    "timestamp": now()
-                }),
-                json.dumps({
-                    "measurement_method": "multi_dimensional_relational_analysis",
-                    "metrics_considered": list(interaction_metrics.keys())
-                }),
-                0.85,  # Good confidence in relational measurement
-                f"Monitor relational depth with business {business_id}",
-                now()
-            ))
-            conn.commit()
+        conn.execute(INSERT_LEARNING, (
+            f"relational_depth_{business_id}",
+            "measure_business_connection_depth",
+            json.dumps({
+                "business_id": business_id,
+                "interaction_metrics": interaction_metrics,
+                "relational_depth": depth_score,
+                "timestamp": now()
+            }),
+            json.dumps({
+                "measurement_method": "multi_dimensional_relational_analysis",
+                "metrics_considered": list(interaction_metrics.keys())
+            }),
+            0.85,  # Good confidence in relational measurement
+            f"Monitor relational depth with business {business_id}",
+            now()
+        ))
 
         return {
             "status": "measured",
@@ -85,7 +86,7 @@ def calculate_gratitude_resonance(
     authentic appreciation for business opportunities and relationships.
 
     Args:
-        conn: Database connection
+        conn: Caller-owned connection. The caller commits or rolls back.
         business_id: Unique identifier for the business
         service_metrics: Metrics about the service provided (quality, timeliness, effectiveness)
         value_exchanged: Description of value exchanged in both directions
@@ -98,32 +99,25 @@ def calculate_gratitude_resonance(
         gratitude_score = _calculate_gratitude_resonance(service_metrics, value_exchanged)
 
         # Store the gratitude resonance measurement
-        with contextlib.closing(connect()) as conn:
-            conn.execute('''
-                INSERT INTO mm_learning(
-                    pattern, expected, actual, evidence_ref,
-                    confidence, recommended_change, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                f"gratitude_resonance_{business_id}",
-                "cultivate_system_gratitude",
-                json.dumps({
-                    "business_id": business_id,
-                    "service_metrics": service_metrics,
-                    "value_exchanged": value_exchanged,
-                    "gratitude_resonance": gratitude_score,
-                    "timestamp": now()
-                }),
-                json.dumps({
-                    "measurement_method": "service_value_gratitude_analysis",
-                    "service_aspects": list(service_metrics.keys()) if service_metrics else [],
-                    "value_aspects": list(value_exchanged.keys()) if value_exchanged else []
-                }),
-                0.8,  # Good confidence in gratitude measurement
-                f"Cultivate gratitude in relationship with business {business_id}",
-                now()
-            ))
-            conn.commit()
+        conn.execute(INSERT_LEARNING, (
+            f"gratitude_resonance_{business_id}",
+            "cultivate_system_gratitude",
+            json.dumps({
+                "business_id": business_id,
+                "service_metrics": service_metrics,
+                "value_exchanged": value_exchanged,
+                "gratitude_resonance": gratitude_score,
+                "timestamp": now()
+            }),
+            json.dumps({
+                "measurement_method": "service_value_gratitude_analysis",
+                "service_aspects": list(service_metrics.keys()) if service_metrics else [],
+                "value_aspects": list(value_exchanged.keys()) if value_exchanged else []
+            }),
+            0.8,  # Good confidence in gratitude measurement
+            f"Cultivate gratitude in relationship with business {business_id}",
+            now()
+        ))
 
         return {
             "status": "calculated",
@@ -155,7 +149,7 @@ def assess_offering_vs_transaction_mindset(
     motivational patterns in service delivery and emotional tone of interactions.
 
     Args:
-        conn: Database connection
+        conn: Caller-owned connection. The caller commits or rolls back.
         business_id: Unique identifier for the business
         interaction_context: Context of the business interaction
         motivational_indicators: Indicators of motivation behind service delivery
@@ -168,33 +162,26 @@ def assess_offering_vs_transaction_mindset(
         mindset_score = _assess_offering_mindset(interaction_context, motivational_indicators)
 
         # Store the mindset assessment
-        with contextlib.closing(connect()) as conn:
-            conn.execute('''
-                INSERT INTO mm_learning(
-                    pattern, expected, actual, evidence_ref,
-                    confidence, recommended_change, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                f"offering_mindset_{business_id}",
-                "assess_service_motivation",
-                json.dumps({
-                    "business_id": business_id,
-                    "interaction_context": interaction_context,
-                    "motivational_indicators": motivational_indicators,
-                    "offering_mindset_score": mindset_score,
-                    "is_offering_mindset": mindset_score > 0.6,  # Threshold for offering mindset
-                    "timestamp": now()
-                }),
-                json.dumps({
-                    "assessment_method": "motivational_context_analysis",
-                    "context_factors": list(interaction_context.keys()) if interaction_context else [],
-                    "motivational_factors": list(motivational_indicators.keys()) if motivational_indicators else []
-                }),
-                0.75,  # Moderate confidence in mindset assessment
-                f"Assess service mindset for business {business_id}",
-                now()
-            ))
-            conn.commit()
+        conn.execute(INSERT_LEARNING, (
+            f"offering_mindset_{business_id}",
+            "assess_service_motivation",
+            json.dumps({
+                "business_id": business_id,
+                "interaction_context": interaction_context,
+                "motivational_indicators": motivational_indicators,
+                "offering_mindset_score": mindset_score,
+                "is_offering_mindset": mindset_score > 0.6,  # Threshold for offering mindset
+                "timestamp": now()
+            }),
+            json.dumps({
+                "assessment_method": "motivational_context_analysis",
+                "context_factors": list(interaction_context.keys()) if interaction_context else [],
+                "motivational_factors": list(motivational_indicators.keys()) if motivational_indicators else []
+            }),
+            0.75,  # Moderate confidence in mindset assessment
+            f"Assess service mindset for business {business_id}",
+            now()
+        ))
 
         return {
             "status": "assessed",
@@ -227,7 +214,7 @@ def track_business_interdependence(
     by tracking how success in one business creates ripple effects in the broader ecosystem.
 
     Args:
-        conn: Database connection
+        conn: Caller-owned connection. The caller commits or rolls back.
         business_id: Unique identifier for the business
         ecosystem_impact_metrics: Metrics showing impact on broader business ecosystem
 
@@ -239,30 +226,23 @@ def track_business_interdependence(
         interdependence_score = _calculate_interdependence(ecosystem_impact_metrics)
 
         # Store the interdependence tracking
-        with contextlib.closing(connect()) as conn:
-            conn.execute('''
-                INSERT INTO mm_learning(
-                    pattern, expected, actual, evidence_ref,
-                    confidence, recommended_change, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                f"business_interdependence_{business_id}",
-                "track_ecosystem_awareness",
-                json.dumps({
-                    "business_id": business_id,
-                    "ecosystem_impact_metrics": ecosystem_impact_metrics,
-                    "interdependence_score": interdependence_score,
-                    "timestamp": now()
-                }),
-                json.dumps({
-                    "tracking_method": "ecosystem_impact_analysis",
-                    "impact_metrics": list(ecosystem_impact_metrics.keys()) if ecosystem_impact_metrics else []
-                }),
-                0.8,  # Good confidence in interdependence tracking
-                f"Track ecosystem interdependence for business {business_id}",
-                now()
-            ))
-            conn.commit()
+        conn.execute(INSERT_LEARNING, (
+            f"business_interdependence_{business_id}",
+            "track_ecosystem_awareness",
+            json.dumps({
+                "business_id": business_id,
+                "ecosystem_impact_metrics": ecosystem_impact_metrics,
+                "interdependence_score": interdependence_score,
+                "timestamp": now()
+            }),
+            json.dumps({
+                "tracking_method": "ecosystem_impact_analysis",
+                "impact_metrics": list(ecosystem_impact_metrics.keys()) if ecosystem_impact_metrics else []
+            }),
+            0.8,  # Good confidence in interdependence tracking
+            f"Track ecosystem interdependence for business {business_id}",
+            now()
+        ))
 
         return {
             "status": "tracked",
@@ -292,7 +272,7 @@ def monitor_macro_ecosystem_awareness(
     by monitoring macro-economic indicators and their impact on individual business performance.
 
     Args:
-        conn: Database connection
+        conn: Caller-owned connection. The caller commits or rolls back.
         economic_indicators: Current macro-economic indicators
         business_performance_data: Performance data for businesses in the ecosystem
 
@@ -304,31 +284,24 @@ def monitor_macro_ecosystem_awareness(
         awareness_score = _calculate_ecosystem_awareness(economic_indicators, business_performance_data)
 
         # Store the ecosystem awareness measurement
-        with contextlib.closing(connect()) as conn:
-            conn.execute('''
-                INSERT INTO mm_learning(
-                    pattern, expected, actual, evidence_ref,
-                    confidence, recommended_change, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                "macro_ecosystem_awareness",
-                "monitor_larger_economic_context",
-                json.dumps({
-                    "economic_indicators": economic_indicators,
-                    "business_performance_data": business_performance_data,
-                    "ecosystem_awareness_score": awareness_score,
-                    "timestamp": now()
-                }),
-                json.dumps({
-                    "awareness_method": "macro_micro_correlation_analysis",
-                    "indicators_monitored": list(economic_indicators.keys()) if economic_indicators else [],
-                    "businesses_tracked": len(business_performance_data) if isinstance(business_performance_data, dict) else 0
-                }),
-                0.75,  # Moderate confidence in ecosystem awareness
-                f"Monitor macro-ecosystem awareness across {len(business_performance_data) if isinstance(business_performance_data, dict) else 0} businesses",
-                now()
-            ))
-            conn.commit()
+        conn.execute(INSERT_LEARNING, (
+            "macro_ecosystem_awareness",
+            "monitor_larger_economic_context",
+            json.dumps({
+                "economic_indicators": economic_indicators,
+                "business_performance_data": business_performance_data,
+                "ecosystem_awareness_score": awareness_score,
+                "timestamp": now()
+            }),
+            json.dumps({
+                "awareness_method": "macro_micro_correlation_analysis",
+                "indicators_monitored": list(economic_indicators.keys()) if economic_indicators else [],
+                "businesses_tracked": len(business_performance_data) if isinstance(business_performance_data, dict) else 0
+            }),
+            0.75,  # Moderate confidence in ecosystem awareness
+            f"Monitor macro-ecosystem awareness across {len(business_performance_data) if isinstance(business_performance_data, dict) else 0} businesses",
+            now()
+        ))
 
         return {
             "status": "monitored",
