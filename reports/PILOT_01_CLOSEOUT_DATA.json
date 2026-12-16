@@ -1,0 +1,249 @@
+{
+  "generated_at": "2026-12-16T13:27:11.082012+00:00",
+  "total_candidates": 55,
+  "qualified_businesses": 20,
+  "pilot_businesses": 10,
+  "businesses": [
+    {
+      "bid": 51,
+      "name": "builderreviews.co.nz",
+      "website": "https://builderreviews.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 80,
+      "commercial_score": 0,
+      "defect_count": 4,
+      "quote": {
+        "offer": "Mobile Conversion Upgrade",
+        "scope": "One verified mobile bottleneck with before/after QA",
+        "hours_range": [
+          5,
+          12
+        ],
+        "floor_nzd": 1275,
+        "recommended_nzd": 1575,
+        "premium_nzd": 2150,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "conversion"
+    },
+    {
+      "bid": 53,
+      "name": "trademe.co.nz",
+      "website": "https://www.trademe.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 80,
+      "commercial_score": 0,
+      "defect_count": 4,
+      "quote": {
+        "offer": "Mobile Conversion Upgrade",
+        "scope": "One verified mobile bottleneck with before/after QA",
+        "hours_range": [
+          5,
+          12
+        ],
+        "floor_nzd": 1275,
+        "recommended_nzd": 1575,
+        "premium_nzd": 2150,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "conversion"
+    },
+    {
+      "bid": 17,
+      "name": "mwo-plumbing-gas.co.nz",
+      "website": "https://www.mwo-plumbing-gas.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 60,
+      "commercial_score": 0,
+      "defect_count": 3,
+      "quote": {
+        "offer": "Mobile Conversion Upgrade",
+        "scope": "One verified mobile bottleneck with before/after QA",
+        "hours_range": [
+          5,
+          12
+        ],
+        "floor_nzd": 1275,
+        "recommended_nzd": 1575,
+        "premium_nzd": 2150,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "conversion"
+    },
+    {
+      "bid": 26,
+      "name": "arnoldjensen.co.nz",
+      "website": "https://arnoldjensen.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 40,
+      "commercial_score": 0,
+      "defect_count": 2,
+      "quote": {
+        "offer": "Lead Capture Rescue",
+        "scope": "One existing enquiry flow; retain current platform and inbox",
+        "hours_range": [
+          4,
+          8
+        ],
+        "floor_nzd": 900,
+        "recommended_nzd": 1125,
+        "premium_nzd": 1525,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "lead_capture"
+    },
+    {
+      "bid": 28,
+      "name": "davidmootelectrical.co.nz",
+      "website": "https://www.davidmootelectrical.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 40,
+      "commercial_score": 0,
+      "defect_count": 2,
+      "quote": {
+        "offer": "Lead Capture Rescue",
+        "scope": "One existing enquiry flow; retain current platform and inbox",
+        "hours_range": [
+          4,
+          8
+        ],
+        "floor_nzd": 900,
+        "recommended_nzd": 1125,
+        "premium_nzd": 1525,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "lead_capture"
+    },
+    {
+      "bid": 40,
+      "name": "characterbuilders.co.nz",
+      "website": "https://characterbuilders.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 40,
+      "commercial_score": 0,
+      "defect_count": 2,
+      "quote": {
+        "offer": "Lead Capture Rescue",
+        "scope": "One existing enquiry flow; retain current platform and inbox",
+        "hours_range": [
+          4,
+          8
+        ],
+        "floor_nzd": 900,
+        "recommended_nzd": 1125,
+        "premium_nzd": 1525,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "lead_capture"
+    },
+    {
+      "bid": 52,
+      "name": "petesconstruction.co.nz",
+      "website": "https://petesconstruction.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 40,
+      "commercial_score": 0,
+      "defect_count": 2,
+      "quote": {
+        "offer": "Lead Capture Rescue",
+        "scope": "One existing enquiry flow; retain current platform and inbox",
+        "hours_range": [
+          4,
+          8
+        ],
+        "floor_nzd": 900,
+        "recommended_nzd": 1125,
+        "premium_nzd": 1525,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "lead_capture"
+    },
+    {
+      "bid": 3,
+      "name": "clyne-bennie.co.nz",
+      "website": "https://clyne-bennie.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 20,
+      "commercial_score": 0,
+      "defect_count": 1,
+      "quote": {
+        "offer": "Smart Quote System",
+        "scope": "One quoting workflow with explicit estimate limits",
+        "hours_range": [
+          8,
+          20
+        ],
+        "floor_nzd": 2050,
+        "recommended_nzd": 2525,
+        "premium_nzd": 3425,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "quoting"
+    },
+    {
+      "bid": 4,
+      "name": "foleys.co.nz",
+      "website": "https://www.foleys.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 20,
+      "commercial_score": 0,
+      "defect_count": 1,
+      "quote": {
+        "offer": "Smart Quote System",
+        "scope": "One quoting workflow with explicit estimate limits",
+        "hours_range": [
+          8,
+          20
+        ],
+        "floor_nzd": 2050,
+        "recommended_nzd": 2525,
+        "premium_nzd": 3425,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "quoting"
+    },
+    {
+      "bid": 5,
+      "name": "simplyplumbing.co.nz",
+      "website": "https://simplyplumbing.co.nz/",
+      "region": "Canterbury",
+      "technical_score": 20,
+      "commercial_score": 0,
+      "defect_count": 1,
+      "quote": {
+        "offer": "Smart Quote System",
+        "scope": "One quoting workflow with explicit estimate limits",
+        "hours_range": [
+          8,
+          20
+        ],
+        "floor_nzd": 2050,
+        "recommended_nzd": 2525,
+        "premium_nzd": 3425,
+        "gst": "Unconfirmed; determine before issuing quote",
+        "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+      },
+      "problem": "quoting"
+    }
+  ],
+  "pilot_summary": {
+    "canterbury_businesses_imported": 55,
+    "unique_domains": 55,
+    "audit_completed": 55,
+    "qualified_for_remediation": 20,
+    "demos_generated": 20,
+    "qa_passed": 20,
+    "approval_pending": 20,
+    "quotes_generated": 10,
+    "review_packets_created": 10
+  }
+}
