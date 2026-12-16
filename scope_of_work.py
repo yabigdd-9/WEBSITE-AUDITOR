@@ -12,9 +12,13 @@ Usage:
     python3 scope_of_work.py --batch audits/
     python3 scope_of_work.py --domain example.com --score 45 --defects 8
 """
-import argparse, json, re
+import argparse
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from auditor_toolkit.actions import artifact_id
+from auditor_toolkit.common import atomic_write_text, workspace_path
 
 ROOT = Path(__file__).resolve().parent
 AUDITS = ROOT / "audits"
@@ -142,7 +146,7 @@ def generate_sow_html(audit: dict, output_path: str = None, monthly_revenue: flo
     pricing = calculate_package_pricing(audit)
     
     if output_path is None:
-        output_path = f"outputs/sow_{domain}.html"
+        output_path = f"outputs/sow_{artifact_id(domain)}.html"
     
     # Defect summary table
     defect_rows = ""
@@ -321,8 +325,7 @@ th {{ background: #161b22; color: #8b949e; font-size: 0.8em; }}
 </body>
 </html>"""
     
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(output_path).write_text(html)
+    atomic_write_text(workspace_path(output_path), html)
     return output_path
 
 
@@ -338,17 +341,17 @@ def main():
     args = p.parse_args()
     
     if args.audit_file:
-        data = json.loads(Path(args.audit_file).read_text())
-        output_path = args.output or f"outputs/sow_{data.get('domain', 'unknown')}.html"
+        data = json.loads(workspace_path(args.audit_file, file_only=True).read_text())
+        output_path = args.output or f"outputs/sow_{artifact_id(data.get('domain', 'unknown'))}.html"
         generate_sow_html(data, output_path, args.revenue)
         print(f"✅ Scope of Work saved: {output_path}")
         
     elif args.batch:
-        audits_dir = Path(args.batch)
+        audits_dir = workspace_path(args.batch, must_exist=True)
         for aj in sorted(audits_dir.glob("*.json")):
-            data = json.loads(aj.read_text())
+            data = json.loads(workspace_path(aj, file_only=True).read_text())
             domain = data.get("domain", aj.stem)
-            output_path = f"outputs/sow_{domain}.html"
+            output_path = f"outputs/sow_{artifact_id(domain)}.html"
             generate_sow_html(data, output_path, args.revenue)
             print(f"✅ SOW: {domain} → {output_path}")
             
@@ -361,7 +364,7 @@ def main():
             "evidence": {},
             "meta": {},
         }
-        output_path = args.output or f"outputs/sow_{args.domain}.html"
+        output_path = args.output or f"outputs/sow_{artifact_id(args.domain)}.html"
         generate_sow_html(data, output_path, args.revenue)
         print(f"✅ Scope of Work saved: {output_path}")
     else:
