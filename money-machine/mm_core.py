@@ -262,6 +262,16 @@ def migrate(d, backup_path):
         if not p.is_file() or sha(p.read_bytes())!=item['sha256']:raise ValueError('Backup checksum mismatch')
     # executescript begins its own explicit transaction; no half-applied migration.
     sql='BEGIN IMMEDIATE;\n'+SCHEMA
+    # CREATE TABLE IF NOT EXISTS leaves existing legacy columns unchanged.
+    # Unknown historical timestamps stay NULL instead of claiming a migration-time event.
+    for table, column in (
+        ("mm_holds", "created_at"),
+        ("mm_messages", "invalidated_reason"),
+        ("mm_deals", "last_contact"),
+    ):
+        existing = {row[1] for row in d.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            sql += f"\nALTER TABLE {table} ADD COLUMN {column} TEXT;\n"
     sql+=TRIGGERS
     try:
         d.executescript(sql)
