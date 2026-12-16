@@ -89,6 +89,7 @@ def test_mcp_tool_allowlist_and_no_dangerous_capabilities():
 
 
 def test_integration_status_masks_credentials(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
     monkeypatch.setenv("FCC_BASE_URL", "http://127.0.0.1:8082")
     monkeypatch.setenv("OPENROUTER_API_KEY", "api-key=should-never-render")
     status = integrations_status()
@@ -100,8 +101,8 @@ def test_integration_status_masks_credentials(monkeypatch):
     omni = next(x for x in status["integrations"] if x["name"] == "OmniRoute")
     assert omni["endpoint"] == "http://127.0.0.1:20128"
     assert omni["health"] in {"healthy", "unavailable"}
-    assert next(x for x in status["integrations"] if x["name"] == "OmniRoute MCP")["health"] in {"disabled", "offline", "unknown"}
-    assert next(x for x in status["integrations"] if x["name"] == "OmniRoute A2A")["health"] in {"disabled", "offline", "unknown"}
+    assert next(x for x in status["integrations"] if x["name"] == "OmniRoute MCP")["health"] == "not_configured"
+    assert next(x for x in status["integrations"] if x["name"] == "OmniRoute A2A")["health"] == "not_configured"
     gateway = next(x for x in status["integrations"] if x["name"] == "WEBSITE-AUDITOR A2A gateway")
     assert gateway["endpoint"] == "http://127.0.0.1:8094"
     assert gateway["safety"]["max_cost_usd"] == 0
