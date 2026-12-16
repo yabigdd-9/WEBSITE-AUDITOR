@@ -179,9 +179,10 @@ class PipelineStore:
                 0o600,
             )
             os.close(fd)
-        db = sqlite3.connect(self.path, timeout=1)
+        db = sqlite3.connect(self.path, timeout=5)
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA journal_mode=DELETE")
         try:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version != VERSION:
@@ -381,15 +382,17 @@ class PipelineStore:
             operations = None
             try:
                 operations = OperationalLedger(self.operations_path)
+                # On macOS, SQLite lock release can be slow; wait briefly before first attempt
+                time.sleep(0.2)
                 # Retry BEGIN IMMEDIATE on "database is locked"
-                for begin_attempt in range(5):
+                for begin_attempt in range(10):
                     try:
                         db.execute("BEGIN IMMEDIATE")
                         break
                     except sqlite3.OperationalError as e:
                         if "database is locked" in str(e):
-                            if begin_attempt < 4:
-                                time.sleep(0.1 * (2 ** begin_attempt) + random.uniform(0, 0.1))
+                            if begin_attempt < 9:
+                                time.sleep(0.3 * (2 ** begin_attempt) + random.uniform(0, 0.2))
                                 continue
                         raise
                 state = self._load(db)

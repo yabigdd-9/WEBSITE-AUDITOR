@@ -53,6 +53,7 @@ def store_path():
             conn.execute("PRAGMA user_version = 4")
             conn.commit()
         finally:
+            conn.execute("PRAGMA wal_checkpoint(FULL)")
             conn.close()
         # Create operational ledger database
         ops_conn = sqlite3.connect(ops_path, timeout=5)
@@ -66,12 +67,13 @@ def store_path():
             ops_conn.execute("PRAGMA user_version = 1")
             ops_conn.commit()
         finally:
+            ops_conn.execute("PRAGMA wal_checkpoint(FULL)")
             ops_conn.close()
         # Ensure files have correct permissions (0600)
         os.chmod(path, 0o600)
         os.chmod(ops_path, 0o600)
-        # Small delay to ensure locks are fully released
-        time.sleep(0.1)
+        # Longer delay to ensure locks are fully released on all platforms
+        time.sleep(0.5)
         yield path
 
 
