@@ -1,0 +1,41 @@
+{
+  "project": "WEBSITES/BUISNESSaudits",
+  "created_at": "2026-12-16T14:03:40.267567+00:00",
+  "status": "HUMAN_APPROVAL_REQUIRED",
+  "business_name": "taylorplumbingchristchurch.co.nz",
+  "website": "https://taylorplumbingchristchurch.co.nz/",
+  "offer": {
+    "offer": "Smart Quote System",
+    "scope": "One quoting workflow with explicit estimate limits",
+    "hours_range": [
+      8,
+      20
+    ],
+    "floor_nzd": 2050,
+    "recommended_nzd": 2525,
+    "premium_nzd": 3425,
+    "gst": "Unconfirmed; determine before issuing quote",
+    "note": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed."
+  },
+  "demo_path": "demo.html",
+  "contact_status": "NO_VERIFIED_EMAIL",
+  "draft_message": "Subject: A small enquiry-flow improvement for taylorplumbingchristchurch.co.nz\n\nHello taylorplumbingchristchurch.co.nz team,\n\nI'm Dion. In a limited browser review of https://taylorplumbingchristchurch.co.nz/, I noticed this specific point: Technical improvement opportunity #1 External scripts were blocked in that check. The fully rendered page may behave differently, so I would confirm that before proposing any change.\n\nI've prepared a small local concept showing clearer form labels, visible keyboard focus and a mobile layout. The idea is a focused improvement to the existing enquiry flow, with scope and price agreed first.\n\nI haven't measured any effect on your enquiries or revenue. Would it be useful to share the concept for your feedback?\n\nDion\nIf this isn't relevant, reply no thanks and I won't follow up.",
+  "risks": [
+    "External scripts were blocked in review; fully rendered page may differ",
+    "Permission to contact and buying capacity not established",
+    "Cost-based quote; no evidence of willingness to pay",
+    "Delivery/access/scope must be confirmed"
+  ],
+  "confidence": {
+    "website_identity": "VERIFIED",
+    "commercial_outcome": "UNMEASURED"
+  },
+  "estimated_delivery_scope": "Cost-based scenarios; no evidence of willingness to pay. Delivery/access and scope must be confirmed.",
+  "human_review_required": true,
+  "human_approved": false,
+  "outreach_eligible": false,
+  "send_enabled": false,
+  "model_calls": 0,
+  "paid_ai_cost": 0,
+  "outbound_sent": 0
+}

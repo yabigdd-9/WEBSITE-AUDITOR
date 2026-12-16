@@ -1,0 +1,12 @@
+Subject: A small enquiry-flow improvement for plumber-christchurch.co.nz
+
+Hello plumber-christchurch.co.nz team,
+
+I'm Dion. In a limited browser review of https://plumber-christchurch.co.nz/, I noticed this specific point: Technical improvement opportunity #1 External scripts were blocked in that check. The fully rendered page may behave differently, so I would confirm that before proposing any change.
+
+I've prepared a small local concept showing clearer form labels, visible keyboard focus and a mobile layout. The idea is a focused improvement to the existing enquiry flow, with scope and price agreed first.
+
+I haven't measured any effect on your enquiries or revenue. Would it be useful to share the concept for your feedback?
+
+Dion
+If this isn't relevant, reply no thanks and I won't follow up.
