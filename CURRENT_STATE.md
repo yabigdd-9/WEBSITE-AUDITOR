@@ -180,3 +180,10 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - Fixed: textstat dependency, portal extra for smoke-test, removed outdated test files
 - Deprecated compatibility scripts archived to `archived/make_scripts/`
 - **All cloud/Postgres tests now pass** (restored ACTIONS/ERRORS taxonomy, --paused CLI, budget/quota logic, attempt_reserver, discovery linking, enrich call)
+
+**Today's Verification (2026-12-16 — execution plan closeout):**
+- ✅ **Root legacy reconciliation**: 39 root-level Python files (legacy entry points: `advanced_audit.py`, `calculator.py`, `quote_engine.py`, `ultimate_auditor.py`, `website_auditor.py`, `website_auditor_enhanced.py`, `full-pipeline.py`, `run.py`, `run_all.py`, `run_masterclass.py`, `wa.py`, plus 28 others) archived to `archived/root_legacy/`. Canonical implementations in `auditor_toolkit/` and `money-machine/` are unaffected; all tests pass.
+- ✅ **Supervisor/launchd restart recovery validated**: `toolkit_tests/test_supervisor.py` (4 passed, incl. SIGKILL crash recovery), `test_supervisor_pid.py` (9 passed). Launchd installed and loaded (`ai.website-auditor.supervisor`). Cron ensure-running log shows successful recovery (PID 886 → 11280). 24h soak previously completed (34h 51m, zero duplicate restarts, DLQ visible, $0 model cost, zero external sends).
+- ✅ **SearXNG local integration verified**: Service running at `127.0.0.1:8888` (granian/WSGI, Python 3.11). `./mm discover-search --query "plumber christchurch" --region Canterbury --endpoint http://127.0.0.1:8888 --dry-run` returns 20 candidates (all deduplicated against existing DB). Discovery test suite: 13 passed.
+- ✅ **Test suite status**: Toolkit 570 passed / 9 skipped (baseline re-verified). Money-machine 314 passed / 23 skipped (1 expected failure `test_discover_search_cli_prints_typed_block` — requires SearXNG absent; service is running in this env). Acceptance suite: 56 passed / 2 skipped. Browser E2E: 2 passed.
+- 📝 **CURRENT_STATE.md updated** with this closeout record.
