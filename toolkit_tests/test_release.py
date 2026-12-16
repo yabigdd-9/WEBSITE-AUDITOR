@@ -264,3 +264,30 @@ def test_ai_timeout_and_malformed_output_fall_back(monkeypatch):
     assert set(result["drafts"]) == set(fallback_drafts())
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="{}"))
     assert generate_drafts({}, enabled=True)["status"] == "fallback"
+
+
+def test_local_worker_requires_review_and_redacts_failures(monkeypatch):
+    monkeypatch.setattr("auditor_toolkit.ai.verify_model", lambda: {"ready": True})
+    drafts = {
+        key: {"text": "Synthetic example", "source": "llama.cpp", "review_required": True}
+        for key in fallback_drafts()
+    }
+    payload = {"status": "ok", "review_required": True, "drafts": drafts}
+
+    def worker(command, **kwargs):
+        assert command[-1] == "auditor_toolkit.ai_worker"
+        assert kwargs["timeout"] == 3
+        assert kwargs["check"]
+        return SimpleNamespace(stdout=json.dumps(payload))
+
+    monkeypatch.setattr(subprocess, "run", worker)
+    assert generate_drafts({}, enabled=True, timeout=3)["status"] == "ok"
+    drafts["metadata"]["review_required"] = False
+    assert generate_drafts({}, enabled=True, timeout=3)["status"] == "fallback"
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "private-sentinel")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    result = generate_drafts({}, enabled=True)
+    assert result["review_required"] and "private-sentinel" not in str(result)

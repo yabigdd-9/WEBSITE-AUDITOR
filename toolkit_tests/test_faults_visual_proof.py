@@ -12,6 +12,10 @@ def test_faults_group_correlated_browser_symptoms():
     assert groups[0]["root_cause_id"] == "client_runtime_failure"
     assert groups[0]["likely"] is True
     assert groups[0]["confidence"] == "MODERATE"
+    assert groups[0]["composite_severity"] == 0.8
+    for item in defects:
+        item["confidence"] = "heuristic"
+    assert group_root_causes(defects)[0]["confidence"] == "WEAK"
 
 
 def test_fault_regression_is_stable():
