@@ -71,6 +71,7 @@ jobs:
             money-machine/test_pipeline.py \
             money-machine/test_learning_transactions.py \
             money-machine/test_legacy_upgrade.py \
+            money-machine/test_runtime_bootstrap.py \
             money-machine/test_dsh_harness_bridge.py \
             money-machine/test_lead_qualifier.py \
             money-machine/test_release_gates.py \

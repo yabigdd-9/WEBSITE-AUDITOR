@@ -11,6 +11,11 @@ import sqlite3
 import sys
 import tempfile
 import time
+# Direct CLI invocation must resolve this checkout's toolkit from any directory.
+_REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPOSITORY_ROOT not in sys.path:
+    sys.path.insert(0, _REPOSITORY_ROOT)
+
 from mm_core import *
 from mm_intelligence import *
 # Keep the CLI's parser dependencies explicit.  The wildcard import above is
@@ -420,24 +425,15 @@ def main(argv=None):
         import mm_observability
         result=mm_observability.health();print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd=='integrations':
-        repo_root=str(Path(__file__).resolve().parents[1])
-        if repo_root not in sys.path:
-            sys.path.insert(0,repo_root)
         from integrations.registry import integrations_status, format_integrations_status
         result=integrations_status()
         print(json.dumps(result,indent=2,default=str) if a.as_json else format_integrations_status(result))
         return 0
     if a.cmd=='webhook-server':
-        repo_root=str(Path(__file__).resolve().parents[1])
-        if repo_root not in sys.path:
-            sys.path.insert(0,repo_root)
         from integrations.webhooks import serve
         serve(host=a.host,port=a.port)
         return 0
     if a.cmd=='a2a-gateway':
-        repo_root=str(Path(__file__).resolve().parents[1])
-        if repo_root not in sys.path:
-            sys.path.insert(0,repo_root)
         from integrations.a2a_gateway import serve
         serve(host=a.host,port=a.port)
         return 0
