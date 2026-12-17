@@ -22,9 +22,12 @@ def get_llm() -> Any:
     """Get or create the global Llama instance with Metal GPU acceleration."""
     global _llm_instance
     if _llm_instance is None:
-        from llama_cpp import Llama
         if not MODEL_PATH.exists():
-            raise FileNotFoundError(f"Model not found at {MODEL_PATH}")
+            raise FileNotFoundError("Local model file is missing")
+        if not verify_model(MODEL_PATH)["ready"]:
+            raise ValueError("Local model integrity mismatch")
+        from llama_cpp import Llama
+
         _llm_instance = Llama(
             model_path=str(MODEL_PATH),
             n_ctx=MODEL_N_CTX,
@@ -50,7 +53,7 @@ def generate_text(prompt: str, max_tokens: int = 250, temperature: float = 0.7, 
         )
         return response['choices'][0]['text'].strip()
     except Exception as e:
-        return f"[AI Error: {str(e)}]"
+        return f"[AI Error: {type(e).__name__}]"
 
 
 def verify_model(path: Path = MODEL_PATH) -> dict[str, Any]:
