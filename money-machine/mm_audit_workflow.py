@@ -55,10 +55,10 @@ def unnamed_controls(soup):
 def parse_control(raw):
     if not isinstance(raw, str) or not raw.strip().startswith('<'):
         raise ValueError('Invalid form control evidence')
-    node = BeautifulSoup(raw, 'html.parser').find()
-    if node is None or node.name not in ('input', 'select', 'textarea'):
+    roots = BeautifulSoup(raw, 'html.parser').find_all(recursive=False, limit=2)
+    if len(roots) != 1 or roots[0].name not in ('input', 'select', 'textarea'):
         raise ValueError('Invalid form control evidence')
-    return node
+    return roots[0]
 
 
 def load_rendered_review(path,pages):
@@ -115,8 +115,8 @@ def audit(doc,pages,rendered=None):
                 findings[-1]['classification']='VERIFIED'
                 findings[-1]['rendered_evidence']=rendered['source']
                 findings[-1]['rendered_limitations']=rendered['limitation']
-        description=s.select_one('meta[name="description" i]')
-        if description is None or not (description.get('content') or '').strip():
+        descriptions = s.select('meta[name="description" i]')
+        if not any((tag.get('content') or '').strip() for tag in descriptions):
             add('NO_DESCRIPTION','seo_basics','P2','No populated meta description is present in the captured HTML.',meta,'Write a page-specific description after confirming the intended service and location.','Under half a day, provisional')
     return {'project':PROJECT,'business':doc['business'],'findings':findings,
             'coverage':{c:('STATIC_HTML_ONLY' if c in ('mobile_usability','accessibility','seo_basics','forms') else 'NEEDS_CONFIRMATION') for c in CATEGORIES},
