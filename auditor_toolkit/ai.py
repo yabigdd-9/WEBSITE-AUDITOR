@@ -135,5 +135,5 @@ def generate_drafts(context: dict[str, Any], enabled: bool = False, timeout: int
         data["integrity"] = integrity
         return data
     except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
-        fallback["reason"] = f"Generation failed: {type(exc).__name__}: {str(exc)[:500]}"
+        fallback["reason"] = f"Generation failed: {type(exc).__name__}"
         return fallback

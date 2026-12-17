@@ -29,6 +29,7 @@ ROOT_CAUSES = {
     "seo_content": "content_discovery_configuration_gap",
 }
 
+
 SEVERITY_IMPACT = {
     "browser_runtime": 0.8,
     "availability": 1.0,
@@ -86,20 +87,11 @@ def group_root_causes(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Calculate composite severity for the group
         severities = [get_severity(cat) for cat in categories]
         composite_severity = max(severities) if severities else 0.5
-        # Calculate weighted confidence
-        confidences = [confidence(member)["class"] for member in members]
-        conf_levels = {"PROVEN": 4, "STRONG": 3, "MODERATE": 2, "WEAK": 1, "UNKNOWN": 0}
-        avg_conf = sum(conf_levels.get(c, 0) for c in confidences) / len(confidences) if confidences else 0
-        if avg_conf >= 3.5:
-            group_conf = "PROVEN"
-        elif avg_conf >= 2.5:
-            group_conf = "STRONG"
-        elif avg_conf >= 1.5:
-            group_conf = "MODERATE"
-        elif avg_conf >= 0.5:
-            group_conf = "WEAK"
-        else:
-            group_conf = "UNKNOWN"
+        # Correlation alone cannot prove a common cause.
+        ranks = ("UNKNOWN", "WEAK", "MODERATE", "STRONG", "PROVEN")
+        scores = [ranks.index(confidence(member)["class"]) for member in members]
+        rank = int(sum(scores) / len(scores) + 0.5)
+        group_conf = ranks[min(rank, 2)] if len(members) > 1 else ranks[rank]
         result.append({
             "root_cause_id": root,
             "taxonomy": categories,

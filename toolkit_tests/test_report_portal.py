@@ -122,7 +122,8 @@ def test_download_rate_limit_and_invalid_archive_configuration(owner_archive):
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         bad_archive = Path(tmp) / "bad_archive"
-        bad_archive.mkdir(mode=0o755)  # Wrong permissions (not 0700)
+        bad_archive.mkdir()
+        bad_archive.chmod(0o755)  # mkdir alone respects a restrictive umask.
         with pytest.raises(ValueError):
             create_app(history, report_archive_root=bad_archive)
 
