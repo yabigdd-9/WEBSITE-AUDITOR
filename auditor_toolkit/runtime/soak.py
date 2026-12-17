@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,12 +47,13 @@ class SoakRunner:
 
     _first: datetime | None = field(default=None, init=False)
     _last: datetime | None = field(default=None, init=False)
+    _digests: list[bytes] = field(default_factory=list, init=False, repr=False)
     _continuous: bool = field(default=True, init=False)
 
     def start(self) -> None:
         if self.start_time or self.running:
             raise RuntimeError("Use a new runner and directory for each observation window")
-        if self.metrics_interval_seconds <= 0 or self.duration_hours <= 0:
+        if not all(math.isfinite(value) and value > 0 for value in (self.metrics_interval_seconds, self.duration_hours)):
             raise ValueError("Expected positive duration and sampling interval")
         self.output_dir.mkdir(parents=True, exist_ok=True)
         if any(self.output_dir.iterdir()):
@@ -78,7 +81,9 @@ class SoakRunner:
         path = snapshot / "metrics.json"
         record = dict(asdict(metrics), recorded_at=now.isoformat(),
                       interval_ok=valid, counters_present=observed)
-        path.write_text(json.dumps(record, indent=2, allow_nan=False), encoding="utf-8")
+        payload = json.dumps(record, indent=2, allow_nan=False).encode("utf-8")
+        path.write_bytes(payload)
+        self._digests.append(hashlib.sha256(payload).digest())
         self._continuous = self._continuous and valid and observed
         self._first = self._first or now
         self._last = now
@@ -95,4 +100,15 @@ class SoakRunner:
     @property
     def is_complete(self) -> bool:
         """Window coverage only. Review recorded failures and costs separately."""
-        return self._continuous and self.snapshot_count >= 2 and self.elapsed_hours >= self.duration_hours
+        if not self._continuous or self.snapshot_count < 2 or self.elapsed_hours < self.duration_hours:
+            return False
+        if len(self._digests) != self.snapshot_count:
+            return False
+        try:
+            for index, expected in enumerate(self._digests, start=1):
+                path = self.output_dir / f"sample-{index:06d}" / "metrics.json"
+                if hashlib.sha256(path.read_bytes()).digest() != expected:
+                    return False
+        except OSError:
+            return False
+        return True

@@ -84,3 +84,32 @@ def test_window_requires_continuous_observations(tmp_path, offset, complete):
         assert runner.elapsed_hours == pytest.approx(offset / 3600)
         assert runner.is_complete is complete
         assert json.loads(path.read_text())["retries"] == 2
+
+
+@pytest.mark.parametrize("damage", ["delete", "edit"])
+def test_completion_requires_intact_observation_files(tmp_path, damage):
+    runner = SoakRunner(tmp_path, duration_hours=1 / 60)
+    sample = SoakMetrics(paid_calls=0, cost_microusd=0, duplicate_actions=0,
+                         external_sends=0, jobs_completed=1, retries=0, jobs_failed=0)
+    start = datetime.now(UTC)
+    with patch("auditor_toolkit.runtime.soak.datetime", wraps=datetime) as clock:
+        clock.now.return_value = start
+        runner.start()
+        first = runner.record_metrics(sample)
+        clock.now.return_value = start + timedelta(minutes=1)
+        runner.record_metrics(sample)
+        runner.stop()
+    assert runner.is_complete
+    if damage == "delete":
+        first.unlink()
+    else:
+        record = json.loads(first.read_text())
+        record["jobs_completed"] = 999
+        first.write_text(json.dumps(record))
+    assert not runner.is_complete
+
+
+@pytest.mark.parametrize("setting", [{"duration_hours": float("nan")}, {"metrics_interval_seconds": float("inf")}])
+def test_nonfinite_window_settings_are_rejected(tmp_path, setting):
+    with pytest.raises(ValueError):
+        SoakRunner(tmp_path, **setting).start()
