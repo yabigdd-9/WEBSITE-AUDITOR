@@ -39,11 +39,11 @@ def get_llm() -> Any:
 
 def generate_text(prompt: str, max_tokens: int = 250, temperature: float = 0.7, stop_sequences: Optional[list[str]] = None) -> str:
     """Core AI generation function using Llama.cpp."""
-    llm = get_llm()
     if stop_sequences is None:
         stop_sequences = ["\nHuman:", "\nUser:", "\nSystem:", "###"]
 
     try:
+        llm = get_llm()
         response = llm(
             prompt,
             max_tokens=max_tokens,
@@ -51,9 +51,16 @@ def generate_text(prompt: str, max_tokens: int = 250, temperature: float = 0.7, 
             stop=stop_sequences,
             echo=False
         )
-        return response['choices'][0]['text'].strip()
-    except (KeyError, IndexError, TypeError, AttributeError) as exc:
-        raise ValueError("Invalid local model response") from exc
+    except Exception:
+        raise RuntimeError("Local model generation failed") from None
+
+    try:
+        text = response["choices"][0]["text"]
+    except (KeyError, IndexError, TypeError):
+        raise ValueError("Invalid local model response") from None
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Invalid local model response") from None
+    return text.strip()
 
 
 def verify_model(path: Path = MODEL_PATH) -> dict[str, Any]:
