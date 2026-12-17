@@ -81,6 +81,10 @@ class ReportingEngine:
             def metadata(section, field, default="N/A"):
                 return escape(str(context.get(section, {}).get(field, default)))
 
+            created = context.get("proposal", {}).get("created_at", datetime.now())
+            if isinstance(created, str):
+                created = datetime.fromisoformat(created.replace("Z", "+00:00"))
+
             # Wrap in full HTML document
             full_html = f"""
 <!DOCTYPE html>
@@ -104,7 +108,7 @@ class ReportingEngine:
         <strong>Website:</strong> {metadata('website', 'url', 'N/A')}<br>
         <strong>Proposal ID:</strong> {metadata('proposal', 'proposal_id', 'N/A')}<br>
         <strong>Version:</strong> {metadata('proposal', 'proposal_version', 'N/A')}<br>
-        <strong>Date:</strong> {context.get('proposal', {}).get('created_at', datetime.now()).strftime('%Y-%m-%d')}
+        <strong>Date:</strong> {created.strftime('%Y-%m-%d')}
     </div>
     {html_content}
     <hr>
@@ -206,4 +210,16 @@ class ReportingEngine:
             'title': f"Proposal for {proposal_data.get('business', {}).get('name', 'Business')}"
         }
 
+        # The bundled Markdown templates use flat field names.
+        context["proposal_id"] = context["proposal"]["proposal_id"]
+        aliases = {"optional_items": "optional_addons", "evidence": "evidence_refs",
+                   "estimated_effort": "effort", "estimated_investment": "estimate_band"}
+        for field in ("executive_summary", "what_observed", "recommended_scope",
+                      "deliverables", "evidence", "estimated_effort", "estimated_investment",
+                      "acceptance_criteria", "assumptions", "exclusions", "optional_items",
+                      "next_step", "limitations"):
+            value = proposal_data.get(field, proposal_data.get(aliases.get(field, field)))
+            if isinstance(value, (list, tuple)):
+                value = "\n".join(f"- {item}" for item in value)
+            context[field] = "Not supplied" if value is None or value == "" else value
         return context
