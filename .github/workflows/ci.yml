@@ -73,6 +73,7 @@ jobs:
             money-machine/test_legacy_upgrade.py \
             money-machine/test_dsh_harness_bridge.py \
             money-machine/test_lead_qualifier.py \
+            money-machine/test_release_gates.py \
             money-machine/test_polish.py \
             -v
       - name: Operator CLI import smoke

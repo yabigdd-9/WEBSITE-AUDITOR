@@ -379,6 +379,7 @@ def main(argv=None):
     q=s.add_parser('agent-policy-check');q.add_argument('--file',required=True)
     q=s.add_parser('challenger-eval');q.add_argument('--golden',required=True);q.add_argument('--baseline',required=True);q.add_argument('--challenger',required=True);q.add_argument('--min-improvement',type=float,default=0.01)
     q=s.add_parser('model-plan');q.add_argument('--purpose',required=True)
+    q=s.add_parser('restore-check');q.add_argument('--bundle',required=True,help='Verify a backup in disposable staging only')
     q=s.add_parser('deploy-check');q.add_argument('--candidate');q.add_argument('--execute',action='store_true')
     s.add_parser('bottlenecks')
     q=s.add_parser('schedule');q.add_argument('--limit',type=int,default=10)
@@ -390,6 +391,11 @@ def main(argv=None):
     q=s.add_parser('db-check')
     q=s.add_parser('safe-mode');q.add_argument('action',choices=['on','off','status'])
     a=p.parse_args(argv)
+    if a.cmd=='restore-check':
+        import mm_deploy
+        result=mm_deploy.verify_backup_restore(a.bundle)
+        print(json.dumps(result,indent=2))
+        return 0 if result['status']=='VERIFIED_STAGING_RESTORE' else 2
 
     if a.cmd=='dead-letter':
         if getattr(a,'dead_letter_action',None)=='resolve':
@@ -611,7 +617,7 @@ def main(argv=None):
             elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason)
             elif a.cmd=='model-plan':result=mm_model_router.plan(d,a.purpose)
             elif a.cmd=='deploy-check':
-                if not a.execute:result={'status':'DRY_RUN','required_gates':list(__import__('mm_deploy').REQUIRED_GATES),'note':'Pass --execute to run gates. Deployment is local-workstation only.'}
+                if not a.execute:result={'status':'DRY_RUN','required_gates':list(__import__('mm_deploy').REQUIRED_GATES),'note':'Pass --execute to run gates. Checks do not deploy or promote a release.'}
                 else:
                     import mm_deploy
                     tests=['test_acceptance','test_email_finder','test_email_hardening','test_email_integration','test_lead_qualifier','test_outreach','test_pipeline','test_polish']
@@ -625,7 +631,10 @@ def main(argv=None):
                     max_cycles=int(getattr(a,'cycles',0) or 0),
                     report_every=int(getattr(a,'report_every',10)))
                 result={'cycles':cycles,'workers':sorted(names)}
-        print(json.dumps(result,indent=2,default=str));return 0
+        print(json.dumps(result,indent=2,default=str))
+        if a.cmd=='deploy-check' and a.execute and result['status']!='PRE_RELEASE_CHECKS_PASSED':
+            return 2
+        return 0
     if a.cmd=='init':
         b=backup()
         with contextlib.closing(connect()) as d,d:migrate(d,b)
