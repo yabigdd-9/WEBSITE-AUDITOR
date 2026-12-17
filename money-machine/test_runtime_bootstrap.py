@@ -342,3 +342,23 @@ def test_standalone_operator_can_import_canonical_toolkit_from_external_cwd(tmp_
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "CANONICAL_IMPORT_OK"
+
+
+def test_manifest_reads_stay_under_checkout(tmp_path):
+    import runtime_bootstrap as bootstrap
+
+    root = tmp_path / "checkout"
+    nested = root / "config"
+    nested.mkdir(parents=True)
+    entry = nested / "manifest.json"
+    entry.write_bytes(b"fixture")
+    guard = object.__new__(bootstrap.ManifestGuard)
+    guard.root = root
+    assert guard.read_local(entry) == b"fixture"
+    alias = root / "alias"
+    alias.symlink_to(nested, target_is_directory=True)
+    outside = tmp_path / "other.json"
+    outside.write_bytes(b"outside")
+    for path in (outside, root / ".." / "other.json", alias / entry.name, nested):
+        with pytest.raises((bootstrap.RevisionError, OSError)):
+            guard.read_local(path)

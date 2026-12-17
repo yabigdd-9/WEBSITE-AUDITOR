@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -88,14 +89,34 @@ class ManifestGuard:
         self.document = None
         self.verify()
 
-    @staticmethod
-    def canonical(value):
-        if not isinstance(value, str) or not Path(value).is_absolute():
+    def read_local(self, path):
+        """Walk from the trusted checkout descriptor without following links."""
+        if not path.is_relative_to(self.root):
+            raise RevisionError("manifest_configuration_path_invalid")
+        parts = path.relative_to(self.root).parts
+        if not parts or ".." in parts:
             raise RevisionError("manifest_path_invalid")
-        path = Path(value)
-        if str(path.resolve()) != value:
-            raise RevisionError("manifest_path_alias")
-        return path
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        directory = os.open(self.root, flags | os.O_DIRECTORY)
+        try:
+            for part in parts[:-1]:
+                child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            fd = os.open(parts[-1], flags, dir_fd=directory)
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError):
+                raise
+            raise RevisionError("manifest_path_alias") from exc
+        finally:
+            os.close(directory)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RevisionError("manifest_path_invalid")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                return stream.read()
+        finally:
+            os.close(fd)
 
     @staticmethod
     def unique_fields(pairs):
@@ -108,7 +129,7 @@ class ManifestGuard:
 
     def verify(self):
         try:
-            raw = self.path.read_bytes()
+            raw = self.read_local(self.path)
             if not re.fullmatch(r"[0-9a-f]{64}", self.digest) or hashlib.sha256(raw).hexdigest() != self.digest:
                 raise RevisionError("manifest_approval_mismatch")
             # Reject non-object manifests before parsing deeply nested arrays.
@@ -121,12 +142,14 @@ class ManifestGuard:
                 raise RevisionError("manifest_release_invalid")
             if doc["source_sha"] != self.revision:
                 raise RevisionError("manifest_revision_mismatch")
-            if self.canonical(doc["repository_realpath"]) != self.root:
+            if doc["repository_realpath"] != str(self.root):
                 raise RevisionError("manifest_repository_mismatch")
-            if self.canonical(doc["python_realpath"]) != Path(sys.executable).resolve():
+            if doc["python_realpath"] != str(Path(sys.executable).resolve()):
                 raise RevisionError("manifest_interpreter_mismatch")
-            if self.canonical(doc["database_realpath"]) != self.root / "database/money_machine.db":
+            if doc["database_realpath"] != str(self.root / "database/money_machine.db"):
                 raise RevisionError("manifest_database_mismatch")
+            if (self.root / "database/money_machine.db").resolve() != self.root / "database/money_machine.db":
+                raise RevisionError("manifest_path_alias")
             scheduler = doc["scheduler_identity"]
             if not isinstance(scheduler, str) or not scheduler or scheduler != os.environ.get("MM_SCHEDULER_ID"):
                 raise RevisionError("manifest_scheduler_mismatch")
@@ -137,12 +160,14 @@ class ManifestGuard:
             for config in configs:
                 if not isinstance(config, dict) or set(config) != {"realpath", "sha256"}:
                     raise RevisionError("manifest_configuration_invalid")
-                path = self.canonical(config["realpath"])
+                path = Path(config["realpath"])
+                if str(path) != config["realpath"]:
+                    raise RevisionError("manifest_path_alias")
                 if not path.is_relative_to(self.root) or path in seen:
                     raise RevisionError("manifest_configuration_path_invalid")
                 seen.add(path)
                 digest = config["sha256"]
-                if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or hashlib.sha256(self.read_local(path)).hexdigest() != digest:
                     raise RevisionError("manifest_configuration_changed")
             self.document = doc
         except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
