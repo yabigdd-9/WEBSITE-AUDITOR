@@ -58,6 +58,11 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
     if not REPO_PATTERN.fullmatch(repo):
         raise ValueError("Invalid repository identifier")
     due = latest_expected_slot(now)
+    next_slot = min(
+        due + timedelta(days=offset)
+        for offset in range(1, 8)
+        if (due.weekday() + offset) % 7 in CRON_WEEKDAYS
+    )
     root = f"repos/{repo}"
     data = fetch_json(
         f"{root}/actions/workflows/{WORKFLOW}/runs?"
@@ -68,6 +73,7 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
         if run.get("event") == "schedule"
         and run.get("head_branch") == "master"
         and due <= created_utc(run) <= now.astimezone(timezone.utc)
+        and created_utc(run) < next_slot
     ]
     if not runs:
         raise RuntimeError(f"No scheduled worker run after {due.isoformat()}")
@@ -91,11 +97,6 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
     ]
     if len(checkpoint) != 1:
         raise RuntimeError("Scheduled worker did not retain one nonempty encrypted checkpoint")
-    next_slot = min(
-        due + timedelta(days=offset)
-        for offset in range(1, 8)
-        if (due.weekday() + offset) % 7 in CRON_WEEKDAYS
-    )
     required_until = next_slot + GRACE
     expires = utc_timestamp(checkpoint[0].get("expires_at"))
     if expires <= required_until:
@@ -103,6 +104,8 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
     return {
         "due_utc": due.isoformat(),
         "run_id": run_id,
+        "run_created_utc": created_utc(newest).isoformat(),
+        "run_created_within_grace": created_utc(newest) <= due + GRACE,
         "checkpoint_present": True,
         "checkpoint_expires_utc": expires.isoformat(),
         "retention_required_until_utc": required_until.isoformat(),
@@ -130,7 +133,11 @@ def main() -> int:
             github_json,
             os.environ["GITHUB_REPOSITORY"],
         )
-        print("Scheduled durable worker healthy: " + json.dumps(result, sort_keys=True))
+        if result["run_created_within_grace"]:
+            message = "Scheduled durable worker healthy: "
+        else:
+            message = "::warning::Scheduled durable worker ran late; checkpoint verified: "
+        print(message + json.dumps(result, sort_keys=True))
         return 0
     except (KeyError, ValueError, RuntimeError, HTTPError, URLError, TimeoutError):
         # Don't print HTTP response bodies, tokens, artifacts or internal customer data.

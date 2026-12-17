@@ -3,6 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import check_durable_schedule_health as health
 
@@ -91,6 +92,32 @@ class DurableScheduleHealthTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(RuntimeError, "No scheduled"):
             health.verify_health(TUESDAY, fetch, REPO)
+
+    def test_late_success_reports_verified_checkpoint_with_a_timing_warning(self):
+        now = TUESDAY + timedelta(hours=12)
+        fetch, _ = sample(run={
+            "id": 77, "event": "schedule", "head_branch": "master",
+            "status": "completed", "conclusion": "success",
+            "created_at": "2026-11-17T13:57:45Z",
+        })
+        result = health.verify_health(now, fetch, REPO)
+        self.assertTrue(result["checkpoint_present"])
+        self.assertFalse(result["run_created_within_grace"])
+        with patch.object(health, "verify_health", return_value=result), patch.dict(
+            "os.environ", {"GITHUB_REPOSITORY": REPO}
+        ), patch("builtins.print") as output:
+            self.assertEqual(health.main(), 0)
+        self.assertIn("::warning::", output.call_args.args[0])
+        self.assertNotIn("healthy", output.call_args.args[0])
+
+    def test_next_slot_run_does_not_get_credited_to_the_previous_slot(self):
+        fetch, _ = sample(run={
+            "id": 78, "event": "schedule", "head_branch": "master",
+            "status": "completed", "conclusion": "success",
+            "created_at": "2026-11-20T05:15:00Z",
+        })
+        with self.assertRaisesRegex(RuntimeError, "No scheduled"):
+            health.verify_health(TUESDAY + timedelta(days=3, hours=-3), fetch, REPO)
 
     def test_stale_event_and_wrong_branch_fail(self):
         for date, branch in [
