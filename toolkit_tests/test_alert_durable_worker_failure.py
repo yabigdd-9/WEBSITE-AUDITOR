@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from scripts.alert_durable_worker_failure import ISSUE_TITLE, alert, trusted_failure
+from scripts.alert_durable_worker_failure import AUDIT_TITLE, ISSUE_TITLE, alert, trusted_failure
 
 
 class FailureAlertTests(unittest.TestCase):
@@ -36,6 +36,29 @@ class FailureAlertTests(unittest.TestCase):
                       payload["body"])
         self.assertIn("\n- Conclusion: failure\n", payload["body"])
         self.assertNotIn("password", payload["body"].lower())
+
+    def test_scheduled_audit_has_its_own_incident(self):
+        self.event["workflow_run"].update(name="Cloud Canonical Website Audits", conclusion="timed_out")
+        issues = [{"title": ISSUE_TITLE, "number": 160}]
+        result = alert(self.event, self.repo, lambda _: issues, self.post)
+        self.assertEqual(result["result"], "created")
+        self.assertEqual(self.posts[0][1]["title"], AUDIT_TITLE)
+        self.assertIn("reviewed allowlist", self.posts[0][1]["body"])
+        issues.append({"title": AUDIT_TITLE, "number": 88})
+        self.assertEqual(alert(self.event, self.repo, lambda _: issues, self.post),
+                         {"result": "existing", "issue": 88})
+        self.assertEqual(len(self.posts), 1)
+
+    def test_only_trusted_scheduled_audit_failures_alert(self):
+        run = self.event["workflow_run"]
+        run["name"] = "Cloud Canonical Website Audits"
+        for trigger in ("pull_request", "workflow_dispatch", "push"):
+            run["event"] = trigger
+            self.assertIsNone(trusted_failure(self.event, self.repo))
+        run.update(event="schedule", conclusion="success")
+        self.assertIsNone(trusted_failure(self.event, self.repo))
+        run.update(conclusion="failure", head_branch="feature")
+        self.assertIsNone(trusted_failure(self.event, self.repo))
 
     def test_open_issue_is_reused_without_posting(self):
         existing = [{"title": ISSUE_TITLE, "number": 45}]

@@ -14,7 +14,9 @@ import sys
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-WORKFLOWS = frozenset({"Durable Cloud Draft Pipeline", "Durable Worker Schedule Health"})
+AUDIT_WORKFLOW = "Cloud Canonical Website Audits"
+AUDIT_TITLE = "[ops] Scheduled canonical website audit failed"
+WORKFLOWS = frozenset({AUDIT_WORKFLOW, "Durable Cloud Draft Pipeline", "Durable Worker Schedule Health"})
 FAILED = frozenset({"failure", "timed_out", "cancelled", "action_required", "startup_failure"})
 ISSUE_TITLE = "[ops] Durable cloud worker or schedule monitor failed"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
@@ -28,6 +30,7 @@ def trusted_failure(event: dict, repo: str) -> dict | None:
     if (
         event.get("repository", {}).get("full_name") != repo
         or run.get("name") not in WORKFLOWS
+        or (run.get("name") == AUDIT_WORKFLOW and run.get("event") != "schedule")
         or run.get("conclusion") not in FAILED
         or run.get("head_branch") != "master"
         or run.get("head_repository", {}).get("full_name") != repo
@@ -50,6 +53,8 @@ def alert(event: dict, repo: str, get_json, post_json) -> dict:
     failure = trusted_failure(event, repo)
     if failure is None:
         return {"result": "ignored"}
+    is_audit = failure["workflow"] == AUDIT_WORKFLOW
+    title = AUDIT_TITLE if is_audit else ISSUE_TITLE
     root = f"repos/{repo}/issues"
     for page in range(1, 21):
         issues = get_json(root + "?" + urlencode({
@@ -58,12 +63,21 @@ def alert(event: dict, repo: str, get_json, post_json) -> dict:
         if not isinstance(issues, list):
             raise ValueError("Unexpected issue list")
         for issue in issues:
-            if issue.get("title") == ISSUE_TITLE and "pull_request" not in issue:
+            if issue.get("title") == title and "pull_request" not in issue:
                 return {"result": "existing", "issue": issue["number"]}
         if len(issues) < 100:
             break
     else:
         raise RuntimeError("Cannot safely deduplicate issue after 20 pages")
+    guidance = (
+        "Check the bounded audit results and encrypted report retention. "
+        "Keep incomplete evidence out of drafts. Verify recovery using the reviewed allowlist "
+        "and unchanged request limits. Keep outreach and paid calls disabled. "
+        if is_audit else
+        "Investigate the failed job, the latest trusted encrypted checkpoint, "
+        "and the scheduled-worker health monitor. Do not silently bootstrap, "
+        "discard state, enable client outreach, or enable paid calls. "
+    )
     body = (
         "A trusted master-branch cloud workflow did not finish successfully. "
         "This alert contains GitHub run metadata only; no private audit or "
@@ -71,12 +85,10 @@ def alert(event: dict, repo: str, get_json, post_json) -> dict:
         f"- Workflow: {failure['workflow']}\n"
         f"- Conclusion: {failure['conclusion']}\n"
         f"- Run: {failure['run_url']}\n\n"
-        "Investigate the failed job, the latest trusted encrypted checkpoint, "
-        "and the scheduled-worker health monitor. Do not silently bootstrap, "
-        "discard state, enable client outreach, or enable paid calls. "
+        f"{guidance}"
         "Close this issue after the incident and recovery are verified."
     )
-    created = post_json(root, {"title": ISSUE_TITLE, "body": body})
+    created = post_json(root, {"title": title, "body": body})
     number = created.get("number")
     if type(number) is not int or number < 1:
         raise ValueError("GitHub did not confirm issue creation")
