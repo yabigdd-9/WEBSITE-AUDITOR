@@ -2,6 +2,7 @@
 Reporting engine for generating proposals in various formats.
 """
 
+from html import escape
 import os
 import json
 from typing import Dict, Any, Optional
@@ -76,13 +77,17 @@ class ReportingEngine:
                 # Simple fallback - wrap in basic HTML
                 html_content = f"<pre>{markdown_content}</pre>"
 
+            # These fields are outside the autoescaped Markdown template.
+            def metadata(section, field, default="N/A"):
+                return escape(str(context.get(section, {}).get(field, default)))
+
             # Wrap in full HTML document
             full_html = f"""
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{context.get('proposal', {}).get('title', 'Proposal')}</title>
+    <title>{metadata('proposal', 'title', context.get('title', 'Proposal'))}</title>
     <style>
         body {{ font-family: sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 20px; }}
         h1, h2, h3 {{ color: #2c3e50; }}
@@ -95,10 +100,10 @@ class ReportingEngine:
 </head>
 <body>
     <div class="meta">
-        <strong>Business:</strong> {context.get('business', {}).get('name', 'N/A')}<br>
-        <strong>Website:</strong> {context.get('website', {}).get('url', 'N/A')}<br>
-        <strong>Proposal ID:</strong> {context.get('proposal', {}).get('proposal_id', 'N/A')}<br>
-        <strong>Version:</strong> {context.get('proposal', {}).get('proposal_version', 'N/A')}<br>
+        <strong>Business:</strong> {metadata('business', 'name', 'N/A')}<br>
+        <strong>Website:</strong> {metadata('website', 'url', 'N/A')}<br>
+        <strong>Proposal ID:</strong> {metadata('proposal', 'proposal_id', 'N/A')}<br>
+        <strong>Version:</strong> {metadata('proposal', 'proposal_version', 'N/A')}<br>
         <strong>Date:</strong> {context.get('proposal', {}).get('created_at', datetime.now()).strftime('%Y-%m-%d')}
     </div>
     {html_content}
