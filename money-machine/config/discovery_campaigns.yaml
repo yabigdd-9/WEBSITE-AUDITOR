@@ -3,8 +3,11 @@
 
 campaigns:
   canterbury_plumbing:
+    campaign_id: "canterbury_plumbing"
     name: "Canterbury Plumbing & Gas"
+    description: "Plumbing, gas fitting, and drainage services in Canterbury region"
     region: "Canterbury"
+    query_template: "plumber {region}"
     queries:
       - "plumber christchurch"
       - "plumbing christchurch"
@@ -12,20 +15,30 @@ campaigns:
     sources:
       - "searxng-local"
     max_results_per_query: 20
-  
+    enabled: true
+    schedule_cron: "0 6 * * 1"  # Weekly Monday 6am
+
   canterbury_electrical:
+    campaign_id: "canterbury_electrical"
     name: "Canterbury Electrical"
+    description: "Electrical services and contractors in Canterbury region"
     region: "Canterbury"
+    query_template: "electrician {region}"
     queries:
       - "electrician christchurch"
       - "electrical services christchurch"
     sources:
       - "searxng-local"
     max_results_per_query: 20
-  
+    enabled: true
+    schedule_cron: "0 6 * * 2"  # Weekly Tuesday 6am
+
   canterbury_building:
+    campaign_id: "canterbury_building"
     name: "Canterbury Building & Construction"
+    description: "Building, construction, and renovation services in Canterbury region"
     region: "Canterbury"
+    query_template: "builder {region}"
     queries:
       - "builder christchurch"
       - "construction christchurch"
@@ -33,6 +46,8 @@ campaigns:
     sources:
       - "searxng-local"
     max_results_per_query: 20
+    enabled: true
+    schedule_cron: "0 6 * * 3"  # Weekly Wednesday 6am
 
 # Email Finder V2 settings
 email_finder:

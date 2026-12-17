@@ -398,7 +398,7 @@ def main(argv=None):
     q=s.add_parser('reply');q.add_argument('id',type=int);q.add_argument('--classification',choices=list(REPLY_ACTIONS),required=True);q.add_argument('--receipt',type=int,required=True)
     q=s.add_parser('suppress');q.add_argument('--address',required=True);q.add_argument('--reason',required=True)
     q=s.add_parser('stage');q.add_argument('id',type=int);q.add_argument('--stage',choices=STAGES,required=True);q.add_argument('--next-action',required=True);q.add_argument('--due')
-    q=s.add_parser('quote');q.add_argument('id',type=int);q.add_argument('--recipient',required=True);q.add_argument('--body-file',required=True);q.add_argument('--price-nzd',type=int,required=True)
+    q=s.add_parser('quote');q.add_argument('id',type=int,nargs='?');q.add_argument('--recipient');q.add_argument('--body-file');q.add_argument('--price-nzd',type=int);q.add_argument('--business-id',type=int,help='Generate deterministic quote for business');q.add_argument('--output',help='Output quote to JSON file')
     q=s.add_parser('price');q.add_argument('--problem',choices=list(OFFERS),required=True);q.add_argument('--hours-low',type=float);q.add_argument('--hours-high',type=float)
     q=s.add_parser('score');q.add_argument('id',type=int);q.add_argument('--inputs',required=True)
     q=s.add_parser('demo-qa');q.add_argument('id',type=int);q.add_argument('--path',required=True)
@@ -490,10 +490,13 @@ def main(argv=None):
         print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd in ('send-enable','send-execute'):
         import mm_transport
-        if a.cmd == 'send-enable':
-            result = mm_transport.enable_send(a.id, a.transport, a.confirm)
-        else:
-            result = mm_transport.execute_send(a.id)
+        from mm_core import connect, root
+        r = root()
+        with contextlib.closing(connect(r / "database" / "money_machine.db")) as d, d:
+            if a.cmd == 'send-enable':
+                result = mm_transport.enable_send(d, a.id, a.transport, a.confirm)
+            else:
+                result = mm_transport.execute_send(d, a.id)
         print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd == 'pilot-status':
         import mm_reporting
@@ -615,15 +618,15 @@ def main(argv=None):
         if a.list:
             with config_path.open(encoding='utf-8') as f:
                 config=yaml.safe_load(f)
-            campaigns=config.get('campaigns',[])
-            out={'campaigns':[{'campaign_id':c.get('campaign_id'),'name':c.get('name'),'description':c.get('description'),'region':c.get('region'),'query_template':c.get('query_template'),'enabled':c.get('enabled',True),'schedule_cron':c.get('schedule_cron')} for c in campaigns]}
+            campaigns_dict=config.get('campaigns',{})
+            out={'campaigns':[{'campaign_id':k,'name':v.get('name'),'description':v.get('description'),'region':v.get('region'),'query_template':v.get('query_template'),'enabled':v.get('enabled',True),'schedule_cron':v.get('schedule_cron')} for k,v in campaigns_dict.items()]}
             print(json.dumps(out,indent=2,default=str));return 0
         with config_path.open(encoding='utf-8') as f:
             config=yaml.safe_load(f)
         campaign=None
-        for c in config.get('campaigns',[]):
-            if c.get('campaign_id')==a.campaign:
-                campaign=c;break
+        for k,v in config.get('campaigns',{}).items():
+            if k==a.campaign:
+                campaign=v;break
         if not campaign:
             raise ValueError(f"Campaign not found: {a.campaign}")
         if not campaign.get('enabled',True):
@@ -767,8 +770,8 @@ def main(argv=None):
         import mm_pipeline, mm_approval, mm_model_router, mm_workers, mm_email_store
         from mm_core import connect
         readonly=a.cmd in ('approval-check','email-status')
-        with contextlib.closing(connect(readonly=readonly)) as d, d:
-            if a.cmd != 'prospect-select':
+        with contextlib.closing(connect(readonly=readonly)) as d:
+            if not readonly:
                 mm_pipeline.migrate(d);mm_approval.migrate(d)
             if a.cmd=='pipeline-status':
                 if getattr(a,'state',None) or getattr(a,'business_id',None):
@@ -855,7 +858,15 @@ def main(argv=None):
             elif a.cmd=='reply':record_reply(d,a.id,a.classification,a.receipt);result={'action':REPLY_ACTIONS[a.classification]}
             elif a.cmd=='suppress':d.execute('INSERT OR IGNORE INTO mm_suppression(address, reason, created_at) VALUES(?,?,?)',(a.address.strip().lower(),a.reason,now()));event(d,'suppress',None,a.address.strip().lower());result={'suppressed':True}
             elif a.cmd=='stage':change_stage(d,a.id,a.stage,a.next_action,a.due);result={'stage':a.stage}
-            elif a.cmd=='quote':result={'proposal_id':create_proposal(d,a.id,a.recipient,Path(a.body_file).read_text(),a.price_nzd*100)}
+            elif a.cmd=='quote':
+                if a.business_id:
+                    import mm_intelligence
+                    result=mm_intelligence.generate_quote_for_business(d, a.business_id)
+                    if a.output:
+                        with open(a.output, 'w', encoding='utf-8') as f:
+                            json.dump(result, f, indent=2)
+                else:
+                    result={'proposal_id':create_proposal(d,a.id,a.recipient,Path(a.body_file).read_text(),a.price_nzd*100)}
             elif a.cmd=='score':result=save_score(d,a.id,latest_evidence(d,a.id),**json.loads(Path(a.inputs).read_text()))
             elif a.cmd=='demo-qa':result=demo_qa(d,a.id,a.path)
             elif a.cmd=='model-request':result=model_request(d,a.model,a.provider,a.purpose)
