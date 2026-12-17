@@ -52,6 +52,15 @@ def unnamed_controls(soup):
         fields.append(str(node)[:500])
     return fields
 
+def parse_control(raw):
+    if not isinstance(raw, str) or not raw.strip().startswith('<'):
+        raise ValueError('Invalid form control evidence')
+    node = BeautifulSoup(raw, 'html.parser').find()
+    if node is None or node.name not in ('input', 'select', 'textarea'):
+        raise ValueError('Invalid form control evidence')
+    return node
+
+
 def load_rendered_review(path,pages):
     if path is None:return None
     path=Path(path).resolve(); review=json.loads(path.read_text())
@@ -92,9 +101,9 @@ def audit(doc,pages,rendered=None):
             fields=[f for f in rendered['fields'] if f['visible'] is True and not any((f.get('labelTexts'),f.get('ariaLabel'),f.get('ariaLabelledBy'),f.get('title')))]
             def signature(n):
                 return (n.name,n.get('id',''),n.get('name',''),tuple(n.get('class',[])),n.get('size',''),n.get('type','text'))
-            visible_signatures={signature(BeautifulSoup(f['outer'],'html.parser').find()) for f in fields}
+            visible_signatures={signature(parse_control(f.get('outer'))) for f in fields}
             def matches(raw):
-                n=BeautifulSoup(raw,'html.parser').find()
+                n=parse_control(raw)
                 return signature(n) in visible_signatures
             controls=[c for c in controls if matches(c)]
             confirmed=bool(controls)
@@ -107,7 +116,7 @@ def audit(doc,pages,rendered=None):
                 findings[-1]['rendered_evidence']=rendered['source']
                 findings[-1]['rendered_limitations']=rendered['limitation']
         description=s.select_one('meta[name="description" i]')
-        if not description or not description.get('content','').strip():
+        if description is None or not (description.get('content') or '').strip():
             add('NO_DESCRIPTION','seo_basics','P2','No populated meta description is present in the captured HTML.',meta,'Write a page-specific description after confirming the intended service and location.','Under half a day, provisional')
     return {'project':PROJECT,'business':doc['business'],'findings':findings,
             'coverage':{c:('STATIC_HTML_ONLY' if c in ('mobile_usability','accessibility','seo_basics','forms') else 'NEEDS_CONFIRMATION') for c in CATEGORIES},
@@ -184,7 +193,7 @@ def make_packet(case_path,output,rendered_review=None):
     before=html.escape('\n'.join(fs[0].get('detail') or [detail]))
     demo_fields=[]
     for i,raw in enumerate(fs[0]['detail']):
-        node=BeautifulSoup(raw,'html.parser').find(); hint=node.get('name','').lower()
+        node=parse_control(raw); hint=node.get('name','').lower()
         label='Search parts' if 'search' in hint else 'Property address' if 'address' in hint else 'Message' if node.name=='textarea' else 'Enquiry detail'
         control=f'<textarea id="field-{i}" rows="4"></textarea>' if node.name=='textarea' else f'<input id="field-{i}" type="text">'
         demo_fields.append(f'<label for="field-{i}">{label}</label>'+control)

@@ -10,16 +10,6 @@ from pathlib import Path
 from .exceptions import OperatorError, ValidationError
 from .compat import *
 
-# Re-export for backward compatibility
-CLAIM_TYPES = CLAIM_TYPES
-STAGES = STAGES
-REPLY_ACTIONS = REPLY_ACTIONS
-OFFERS = OFFERS
-ONTOLOGY = ONTOLOGY
-
-mm_now = mm_now
-
-
 def register(subparsers: argparse._SubParsersAction):
     """Register core commands."""
     # Daily operations

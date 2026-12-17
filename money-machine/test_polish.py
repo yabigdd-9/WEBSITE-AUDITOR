@@ -35,6 +35,26 @@ class Polish(unittest.TestCase):
         (root/'rendered.json').write_text(json.dumps({'url':meta['url'],'http_status':200,'dom_sha256':flow.sha(raw),'fields':fields,'limitation':'Synthetic visible DOM fixture'}))
         return path
 
+    def test_malformed_visible_control_blocks_before_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = self.case(tmp)
+            review = Path(tmp) / "rendered.json"
+            doc = json.loads(review.read_text())
+            output = Path(tmp) / "packet"
+            for raw in (None, "", "<!-- empty -->", "<div>unrelated</div>"):
+                with self.subTest(raw=raw):
+                    doc["fields"][0]["outer"] = raw
+                    review.write_text(json.dumps(doc))
+                    with self.assertRaisesRegex(ValueError, "Invalid form control evidence"):
+                        flow.make_packet(case, output, review)
+                    self.assertFalse(output.exists())
+
+    def test_command_compatibility_exports(self):
+        from commands import compat, core
+
+        for name in ("CLAIM_TYPES", "STAGES", "REPLY_ACTIONS", "OFFERS", "ONTOLOGY", "mm_now"):
+            self.assertIs(getattr(core, name), getattr(compat, name))
+
     def test_full_chain_stops_before_any_external_action(self):
         with tempfile.TemporaryDirectory() as tmp:
             case=self.case(tmp)
