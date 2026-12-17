@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -22,9 +23,11 @@ from scripts.checkpoint_to_postgres import import_checkpoint
 from scripts.cloud_opportunities import enrich, load_policy
 from scripts.cloud_prospect_pipeline import empty_state, event, metrics, unseal
 from scripts.portal_auth_store import PostgresPortalAuth
+from scripts.report_archive import EncryptedReportArchive, import_ciphertext
 from toolkit_tests.test_postgres_store import postgres as postgres
 from toolkit_tests.test_postgres_store import psycopg
 from toolkit_tests.test_postgres_store import store as store
+from toolkit_tests.test_report_archive import envelope
 
 ORIGIN = "https://owner.example.com"
 PASSWORD = "synthetic-hosted-owner-password"
@@ -34,6 +37,7 @@ NOW = 1767225600
 @pytest.fixture(autouse=True)
 def private_runner_directory(tmp_path, monkeypatch):
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.delenv("WA_PORTAL_REPORT_ARCHIVE_ROOT", raising=False)
     for name in ("MM_PAID_ALLOWED", "MM_ALLOW_EXTERNAL_FREE_MODELS", "MM_EXTERNAL_SEND_ALLOWED"):
         monkeypatch.setenv(name, "0")
 
@@ -126,6 +130,52 @@ def test_https_boundary_ignores_untrusted_forwarded_headers():
         assert client.get("/", headers={"host": "evil.example.com"}).status_code == 400
     with TestClient(app, base_url="http://owner.example.com") as client:
         assert client.get("/", headers={"x-forwarded-proto": "https"}).status_code == 400
+
+
+def test_hosted_owner_downloads_only_verified_ciphertext(private_portal, tmp_path, monkeypatch):
+    store, _, config = private_portal
+    root = tmp_path / "sealed"
+    root.mkdir(mode=0o700)
+    archive = EncryptedReportArchive(root)
+    data = envelope()
+    source = tmp_path / "fixture.enc.json"
+    source.write_bytes(data)
+    now = datetime.now(timezone.utc)
+    artifact = import_ciphertext(
+        store, archive, source,
+        expected_sha256=hashlib.sha256(data).hexdigest(),
+        audit_ids=[store.read()["audit_runs"][0]["audit_id"]],
+        source_run_id="123", source_artifact_id="456", created_at=now.isoformat(),
+        source_expires_at=(now + timedelta(days=15)).isoformat(),
+        retain_until=(now + timedelta(days=30)).isoformat(), owner_reviewed=True,
+        actor="fixture-owner", reason="Synthetic report association", now=now.timestamp(),
+    )
+    path = f"/pipeline/reports/{artifact}/ciphertext"
+    with client_for(store, config) as client:
+        login(client)
+        assert client.get(path).status_code == 503
+
+    monkeypatch.setenv("WA_PORTAL_REPORT_ARCHIVE_ROOT", str(root))
+    with client_for(store, config) as client:
+        assert client.get(path).status_code == 401
+        login(client)
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.content == data
+        assert response.headers["content-disposition"] == f'attachment; filename="{artifact}.enc.json"'
+        assert response.headers["cache-control"] == "no-store"
+        archive.path(artifact).write_bytes(b"corrupted ciphertext")
+        assert client.get(path).status_code == 409
+
+
+def test_hosted_archive_rejects_a_nonprivate_mount(private_portal, tmp_path, monkeypatch):
+    store, _, config = private_portal
+    root = tmp_path / "public"
+    root.mkdir()
+    root.chmod(0o755)
+    monkeypatch.setenv("WA_PORTAL_REPORT_ARCHIVE_ROOT", str(root))
+    with pytest.raises(ValueError, match="private 0700 archive directory"):
+        create_hosted_app(config=config, store=store)
 
 
 def test_saved_pipeline_approvals_projects_and_session_survive_restart(private_portal):

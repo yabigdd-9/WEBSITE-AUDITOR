@@ -35,11 +35,18 @@ Required private runtime settings:
 | `WA_PORTAL_PASSWORD_HASH` | Owner's Argon2id hash; generate on a trusted device and place in host secrets |
 | `WA_PORTAL_AUTH_PEPPER_B64` | Base64 of a fresh random 32-byte value, stored as a host secret |
 | `WA_PORTAL_SESSION_SECONDS` | Optional 300–86400 seconds; default 3600 |
+| `WA_PORTAL_REPORT_ARCHIVE_ROOT` | Optional path to an existing private ciphertext archive outside the checkout |
 
 Generate credentials on a trusted device and configure them through the provider's
 secret manager. Do not paste passwords, DSNs, peppers or private report keys in
 chat, source, image layers, environment examples, public logs or Actions inputs.
 The dashboard never needs the report-decryption private key or checkpoint key.
+For encrypted downloads, mount the archive read-only for the dashboard user.
+The directory must have private `0700` permissions and ciphertext files must
+have private permissions such as `0600`. An invalid configured mount blocks
+startup. With the setting absent, the dashboard can list indexed reports and
+show their recorded source. The dashboard does not copy, index, or decrypt files
+from the mount. Use the existing owner-reviewed archive procedure for custody.
 Do not enable a paid plan or use a personal-only hosting allowance for this
 commercial application without reviewing the provider's terms and owner cost
 authorization. No plan has been upgraded by this change.
