@@ -74,6 +74,8 @@ jobs:
             money-machine/test_runtime_bootstrap.py \
             money-machine/test_dsh_harness_bridge.py \
             money-machine/test_lead_qualifier.py \
+            money-machine/test_intelligence_freshness_cli.py \
+            money-machine/test_runtime_readiness.py \
             money-machine/test_release_gates.py \
             money-machine/test_polish.py \
             -v

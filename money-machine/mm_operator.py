@@ -384,6 +384,12 @@ def main(argv=None):
     q=s.add_parser('agent-policy-check');q.add_argument('--file',required=True)
     q=s.add_parser('challenger-eval');q.add_argument('--golden',required=True);q.add_argument('--baseline',required=True);q.add_argument('--challenger',required=True);q.add_argument('--min-improvement',type=float,default=0.01)
     q=s.add_parser('model-plan');q.add_argument('--purpose',required=True)
+    q=s.add_parser('intelligence-freshness', help='Report label age without changing decisions')
+    q.add_argument('--as-of')
+    q.add_argument('--limit', type=int, default=5000)
+    q.add_argument('--min-confirmed', type=int, default=30)
+    q.add_argument('--stale-after-days', type=float, default=90.0)
+    q.add_argument('--slow-confirmation-days', type=float, default=30.0)
     q=s.add_parser('restore-check');q.add_argument('--bundle',required=True,help='Verify a backup in disposable staging only')
     q=s.add_parser('deploy-check');q.add_argument('--candidate');q.add_argument('--execute',action='store_true')
     s.add_parser('bottlenecks')
@@ -396,6 +402,16 @@ def main(argv=None):
     q=s.add_parser('db-check')
     q=s.add_parser('safe-mode');q.add_argument('action',choices=['on','off','status'])
     a=p.parse_args(argv)
+    if a.cmd=='intelligence-freshness':
+        from mm_intelligence_freshness import freshness_report
+        with contextlib.closing(connect(readonly=True)) as d:
+            result = freshness_report(
+                d, as_of=a.as_of, limit=a.limit, min_confirmed=a.min_confirmed,
+                stale_after_days=a.stale_after_days,
+                slow_confirmation_days=a.slow_confirmation_days,
+            )
+        print(json.dumps(result, indent=2))
+        return 0
     if a.cmd=='restore-check':
         import mm_deploy
         result=mm_deploy.verify_backup_restore(a.bundle)
