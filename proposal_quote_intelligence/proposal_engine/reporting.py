@@ -29,7 +29,7 @@ except ImportError:
 try:
     from weasyprint import HTML
     WEASYPRINT_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError):
     WEASYPRINT_AVAILABLE = False
     logger.warning("WeasyPrint not available. PDF generation will be limited.")
 
@@ -124,17 +124,16 @@ class ReportingEngine:
         Returns PDF as bytes, or writes to output_path if provided.
         """
         if not WEASYPRINT_AVAILABLE:
-            logger.warning("WeasyPrint not available for PDF generation")
-            # Return HTML as fallback
-            html_content = self.generate_html(template_name, context)
-            return html_content.encode('utf-8')
+            raise RuntimeError("PDF output requires WeasyPrint and its native libraries")
 
         try:
             # Generate HTML first
             html_content = self.generate_html(template_name, context)
 
             # Convert to PDF
-            pdf_bytes = HTML(string=html_content).write_bytes()
+            pdf_bytes = HTML(string=html_content).write_pdf()
+            if not pdf_bytes.startswith(b"%PDF-"):
+                raise ValueError("Invalid PDF output")
 
             # Write to file if output_path provided
             if output_path:
