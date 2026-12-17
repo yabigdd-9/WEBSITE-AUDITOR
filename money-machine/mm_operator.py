@@ -607,7 +607,9 @@ def main(argv=None):
         import mm_pipeline, mm_approval, mm_model_router, mm_workers
         readonly=a.cmd in ('approval-check',)
         with contextlib.closing(connect(readonly=readonly)) as d, d:
-            mm_pipeline.migrate(d);mm_approval.migrate(d)
+            if not readonly:
+                mm_pipeline.migrate(d)
+                mm_approval.migrate(d)
             if a.cmd=='pipeline-status':result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-health':result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state))

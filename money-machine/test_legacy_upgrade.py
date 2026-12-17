@@ -1,6 +1,10 @@
 """Upgrade checks using the shipped pre-migration schema and disposable data."""
 from pathlib import Path
+import json
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +17,7 @@ class LegacyUpgrade(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
+        self.root = root
         (root / "database").mkdir()
         self.db = sqlite3.connect(root / "database/money_machine.db")
         self.addCleanup(self.db.close)
@@ -46,3 +51,18 @@ class LegacyUpgrade(unittest.TestCase):
         self.assertNotIn("last_contact", self.columns("mm_deals"))
         self.assertNotIn("invalidated_reason", self.columns("mm_messages"))
         self.assertEqual(self.db.execute("SELECT reason FROM mm_holds").fetchone(), ("legacy hold",))
+
+    def test_approval_check_on_legacy_database_is_read_only(self):
+        path = self.root / "database/money_machine.db"
+        before = path.read_bytes()
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("mm_operator.py")), "approval-check", "1"],
+            env=dict(os.environ, MM_ROOT=str(self.root), MM_PAID_ALLOWED="0",
+                     MM_EXTERNAL_SEND_ALLOWED="0", MM_ALLOW_EXTERNAL_FREE_MODELS="0"),
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(report["business_id"], 1)
+        self.assertFalse(report["all_passed"])
+        self.assertTrue(any(not gate["passed"] for gate in report["gates"].values()))
+        self.assertEqual(path.read_bytes(), before)
