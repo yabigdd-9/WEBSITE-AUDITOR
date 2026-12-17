@@ -26,13 +26,14 @@ import mm_core as core
 import mm_runtime_guards as guards
 
 UTC = dt.timezone.utc
-ROOT = core.root()
-PY = str(ROOT / ".venv-email/bin/python")
+ROOT = core.root()  # Database, heartbeat, PID and monitor output.
+CODE_ROOT = Path(__file__).resolve().parents[1]
+PY = str(CODE_ROOT / ".venv-email/bin/python")
 PLIST = Path.home() / "Library/LaunchAgents/ai.website-auditor.supervisor.plist"
 
 
 def run(command):
-    result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True,
+    result = subprocess.run(command, cwd=CODE_ROOT, text=True, capture_output=True,
                             timeout=30, check=False)
     if result.returncode:
         raise RuntimeError(f"command failed ({result.returncode}): {command[0]}")
@@ -57,7 +58,7 @@ def supervisor_processes():
             continue
         tokens = shlex.split(fields[2])
         legacy = "supervisor.cli" in tokens and "_run-foreground" in tokens
-        boot = str(ROOT / "money-machine/runtime_bootstrap.py") in tokens and "_run-foreground" in tokens
+        boot = str(CODE_ROOT / "money-machine/runtime_bootstrap.py") in tokens and "_run-foreground" in tokens
         if legacy or boot:
             expected = None
             if boot and "--expected-sha" in tokens:
@@ -72,9 +73,16 @@ def supervisor_processes():
 def startup_attestation():
     """Read the process-owned execution receipt; retain no code or credentials."""
     pid = int((ROOT / "state/supervisor.pid").read_text())
-    path = ROOT / "state/runtime-startup" / (str(pid) + ".json")
+    path = CODE_ROOT / "state/runtime-startup" / (str(pid) + ".json")
     raw = path.read_bytes()
     receipt = json.loads(raw)
+    if ROOT != CODE_ROOT:
+        database = ROOT / "database/money_machine.db"
+        if (receipt.get("identity_status") != "STARTUP_IDENTITY_VERIFIED"
+                or receipt.get("repository_realpath") != str(CODE_ROOT)
+                or receipt.get("database_realpath") != str(database)
+                or database.resolve() != database or not database.is_file()):
+            raise ValueError("Startup data root is not attested")
     modules = receipt.get("modules")
     if not isinstance(modules, list) or not modules:
         raise ValueError("Startup module evidence unavailable")
@@ -82,8 +90,8 @@ def startup_attestation():
     observed = set()
     for entry in modules:
         relative = entry.get("path", "")
-        source = (ROOT / relative).resolve()
-        if (not source.is_relative_to(ROOT.resolve()) or not relative.endswith(".py")
+        source = (CODE_ROOT / relative).resolve()
+        if (not source.is_relative_to(CODE_ROOT.resolve()) or not relative.endswith(".py")
                 or not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != entry.get("sha256")):
             raise ValueError("Startup source evidence changed or invalid")
         observed.add(relative)
@@ -96,11 +104,11 @@ def startup_attestation():
 
 def service_config():
     """Hash private configuration without copying its contents into evidence."""
-    if not (ROOT / ".venv-email/pyvenv.cfg").is_file():
+    if not (CODE_ROOT / ".venv-email/pyvenv.cfg").is_file():
         raise FileNotFoundError("project virtualenv configuration is missing")
     hashes = {}
     for path in (ROOT / ".env", ROOT / ".env.fcc",
-                 ROOT / ".venv-email/pyvenv.cfg", PLIST):
+                 CODE_ROOT / ".venv-email/pyvenv.cfg", PLIST):
         hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
     with PLIST.open("rb") as fh:
         config = plistlib.load(fh)
@@ -192,7 +200,7 @@ def detect_violations(snapshot, baseline=None, previous=None,
     config = snapshot.get("config") or {}
     if (config.get("external_send_disabled") != "1"
             or config.get("program") != PY or config.get("root") != str(ROOT)
-            or config.get("working_directory") != str(ROOT / "money-machine")):
+            or config.get("working_directory") != str(CODE_ROOT / "money-machine")):
         violations.append("service configuration or send-disabled gate mismatch")
     hb = snapshot.get("heartbeat") or {}
     try:

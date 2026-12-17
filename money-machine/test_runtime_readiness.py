@@ -166,7 +166,7 @@ def sample(seconds=0):
         "startup_attestation": {"verified": True, "pid": 42, "expected_sha": "a" * 40, "python_executable": soak.PY, "isolated_python": True},
         "pidfile": 42, "launchd_running": True,
         "config": {"external_send_disabled": "1", "program": soak.PY,
-                   "root": str(soak.ROOT), "working_directory": str(soak.ROOT / "money-machine")},
+                   "root": str(soak.ROOT), "working_directory": str(soak.CODE_ROOT / "money-machine")},
         "heartbeat": {"at": timestamp, "pid": 42, "status": "running"},
         "accounting": {"status": "measured", "paid_calls": 0, "model_cost_usd": 0,
                        "external_sends": 0, "invalid_cost_records": 0},
@@ -265,6 +265,7 @@ def test_heartbeat_advancing_during_collection_is_not_falsely_stale(tmp_path, mo
 def test_startup_receipt_checks_current_module_bytes_and_failure_state(tmp_path, monkeypatch):
     import hashlib
     monkeypatch.setattr(soak, "ROOT", tmp_path)
+    monkeypatch.setattr(soak, "CODE_ROOT", tmp_path)
     state = tmp_path / "state/runtime-startup"
     state.mkdir(parents=True)
     (tmp_path / "state/supervisor.pid").write_text("42")
@@ -288,7 +289,7 @@ def test_startup_receipt_checks_current_module_bytes_and_failure_state(tmp_path,
 
 
 def test_soak_recognizes_attested_entry_without_accepting_shell_text(monkeypatch):
-    command = f'{soak.PY} -I {soak.ROOT}/money-machine/runtime_bootstrap.py --expected-sha {"a" * 40} -- _run-foreground'
+    command = f'{soak.PY} -I {soak.CODE_ROOT}/money-machine/runtime_bootstrap.py --expected-sha {"a" * 40} -- _run-foreground'
     monkeypatch.setattr(soak, "run", lambda args: f'44 S {command}\n45 S /bin/sh -c "{command}"\n')
     processes = soak.supervisor_processes()
     assert len(processes) == 1
@@ -301,3 +302,33 @@ def test_soak_rejects_an_attestation_from_a_different_revision():
     current = sample()
     current["startup_attestation"]["expected_sha"] = "b" * 40
     assert any("execution attestation" in error for error in soak.detect_violations(current))
+
+
+def test_split_root_monitor_requires_matching_startup_receipt(tmp_path, monkeypatch):
+    import hashlib
+    source = tmp_path / "checkout"
+    data = tmp_path / "Application Support" / "Fixture"
+    monkeypatch.setattr(soak, "CODE_ROOT", source)
+    monkeypatch.setattr(soak, "ROOT", data)
+    (data / "state").mkdir(parents=True)
+    (data / "state/supervisor.pid").write_text("42")
+    database = data / "database/money_machine.db"
+    database.parent.mkdir()
+    database.touch()
+    records = []
+    for relative in ("money-machine/runtime_bootstrap.py", "money-machine/supervisor/cli.py", "money-machine/mm_core.py"):
+        module = source / relative
+        module.parent.mkdir(parents=True, exist_ok=True)
+        module.write_bytes(b"# fixture")
+        records.append({"path": relative, "sha256": hashlib.sha256(module.read_bytes()).hexdigest()})
+    path = source / "state/runtime-startup/42.json"
+    path.parent.mkdir(parents=True)
+    receipt = {"pid": 42, "status": "IMPORTS_VERIFIED", "modules": records,
+               "identity_status": "STARTUP_IDENTITY_VERIFIED",
+               "repository_realpath": str(source), "database_realpath": str(database)}
+    path.write_text(json.dumps(receipt))
+    assert soak.startup_attestation()["verified"]
+    for field in ("identity_status", "repository_realpath", "database_realpath"):
+        path.write_text(json.dumps({**receipt, field: "mismatch"}))
+        with pytest.raises(ValueError, match="not attested"):
+            soak.startup_attestation()

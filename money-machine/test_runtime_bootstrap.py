@@ -215,6 +215,7 @@ def test_strict_receipt_remains_compatible_with_existing_soak_reader(checkout, m
     assert result.returncode == 0, result.stderr
     (root / "state/supervisor.pid").write_text(str(receipt["pid"]))
     monkeypatch.setattr(mm_soak, "ROOT", root)
+    monkeypatch.setattr(mm_soak, "CODE_ROOT", root)
     observed = mm_soak.startup_attestation()
     assert observed["verified"] is True  # existing meaning: source imports only
     assert receipt["identity_status"] == "STARTUP_IDENTITY_VERIFIED"
@@ -362,3 +363,22 @@ def test_manifest_reads_stay_under_checkout(tmp_path):
     for path in (outside, root / ".." / "other.json", alias / entry.name, nested):
         with pytest.raises((bootstrap.RevisionError, OSError)):
             guard.read_local(path)
+
+
+def test_external_data_requires_pinned_existing_database(checkout):
+    root, _, environment, _ = checkout
+    data = root.parent / "Application Support" / "Test Operator"
+    database = data / "database/money_machine.db"
+    database.parent.mkdir(parents=True)
+    environment["MM_ROOT"] = str(data)
+    manifest, digest = approved_manifest(checkout)
+    _, receipt = start(checkout, manifest=manifest, manifest_digest=digest)
+    assert receipt["failure_code"] == "manifest_database_mismatch"
+    manifest, digest = approved_manifest(checkout, database_realpath=str(database))
+    _, receipt = start(checkout, manifest=manifest, manifest_digest=digest)
+    assert receipt["failure_code"] == "manifest_database_missing"
+    database.touch()
+    result, receipt = start(checkout, manifest=manifest, manifest_digest=digest)
+    assert result.returncode == 0, result.stderr
+    assert receipt["database_realpath"] == str(database)
+    assert receipt["repository_realpath"] == str(root)

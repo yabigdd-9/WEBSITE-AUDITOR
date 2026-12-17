@@ -81,7 +81,8 @@ class ManifestGuard:
     FIELDS = {"schema_version", "release_id", "source_sha", "repository_realpath",
               "python_realpath", "database_realpath", "configuration", "scheduler_identity"}
 
-    def __init__(self, path, digest, root, revision):
+    def __init__(self, path, digest, root, revision, data_root=None):
+        self.data_root = data_root or root
         self.path = Path(path)
         self.digest = digest
         self.root = root
@@ -146,9 +147,14 @@ class ManifestGuard:
                 raise RevisionError("manifest_repository_mismatch")
             if doc["python_realpath"] != str(Path(sys.executable).resolve()):
                 raise RevisionError("manifest_interpreter_mismatch")
-            if doc["database_realpath"] != str(self.root / "database/money_machine.db"):
+            database = self.data_root / "database/money_machine.db"
+            if doc["database_realpath"] != str(database):
                 raise RevisionError("manifest_database_mismatch")
-            if (self.root / "database/money_machine.db").resolve() != self.root / "database/money_machine.db":
+            if database.resolve() != database:
+                raise RevisionError("manifest_path_alias")
+            if self.data_root != self.root and not database.is_file():
+                raise RevisionError("manifest_database_missing")
+            if (self.data_root / "state").resolve() != self.data_root / "state":
                 raise RevisionError("manifest_path_alias")
             scheduler = doc["scheduler_identity"]
             if not isinstance(scheduler, str) or not scheduler or scheduler != os.environ.get("MM_SCHEDULER_ID"):
@@ -283,13 +289,13 @@ def main(argv=None):
             raise RevisionError("bootstrap_execution_changed")
         record(entry, hashlib.sha256(sources[entry]).hexdigest())
         configured = Path(os.environ.get("MM_ROOT", str(root))).resolve()
-        if configured != root:
+        if configured != root and not args.manifest:
             raise RevisionError("runtime_root_mismatch")
-        guard = ManifestGuard(args.manifest, args.manifest_sha256, root, args.expected_sha) if args.manifest else None
+        guard = ManifestGuard(args.manifest, args.manifest_sha256, root, args.expected_sha, configured) if args.manifest else None
         receipt["attestation_mode"] = "PINNED_STARTUP" if guard else "SOURCE_ONLY"
         if guard:
             receipt.update(guard.identity())
-        os.environ["MM_ROOT"] = str(root)
+        os.environ["MM_ROOT"] = str(configured)
         os.environ["MM_EXTERNAL_SEND_DISABLED"] = "1"
         sys.path[:0] = [str(root), str(root / "money-machine")]
         finder = Verifier(root, sources, record, failure, guard)
