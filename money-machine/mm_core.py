@@ -253,6 +253,42 @@ CREATE UNIQUE INDEX IF NOT EXISTS mm_unique_send_receipt ON mm_messages(send_rec
 CREATE UNIQUE INDEX IF NOT EXISTS mm_unique_proposal_receipt ON mm_proposals(send_receipt) WHERE send_receipt IS NOT NULL;
 '''
 
+def _operator_upgrade_sql(d):
+    """Recognize the earlier operator layout before creating dependent indexes."""
+    def columns(table):
+        return tuple(row[1] for row in d.execute("SELECT * FROM pragma_table_info(?)", (table,)))
+
+    if columns("mm_deals") != ("id", "business_id", "stage", "updated_at"):
+        return ""
+    legacy = {
+        "mm_proposals": ("id", "business_id", "recipient", "price_nzd", "style", "deadline", "created_at"),
+        "mm_receipts": ("id", "kind", "business_id", "object_id", "source_system", "external_id",
+                        "artifact_path", "artifact_hash", "verified_by", "verified_at", "occurred_at",
+                        "verification_note"),
+    }
+    if any(columns(table) != expected for table, expected in legacy.items()):
+        raise ValueError("Unrecognized operator layout requires manual reconciliation")
+    # Renaming a referenced table would silently redirect existing foreign keys.
+    if d.execute("""SELECT 1 FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS fk
+                    WHERE m.type='table' AND lower(fk."table") IN ('mm_proposals','mm_receipts')
+                    LIMIT 1""").fetchone():
+        raise ValueError("Referenced legacy tables require manual reconciliation")
+    # Recheck emptiness under BEGIN IMMEDIATE. Never infer prices or receipt evidence.
+    return """
+    CREATE TEMP TABLE operator_empty_guard(
+        n INTEGER CONSTRAINT legacy_records_require_manual_reconciliation CHECK(n=0)
+    );
+    INSERT INTO operator_empty_guard SELECT count(*) FROM mm_proposals;
+    INSERT INTO operator_empty_guard SELECT count(*) FROM mm_receipts;
+    DROP TABLE temp.operator_empty_guard;
+    ALTER TABLE mm_proposals RENAME TO legacy_empty_proposals;
+    ALTER TABLE mm_receipts RENAME TO legacy_empty_receipts;
+    ALTER TABLE mm_deals ADD COLUMN due TEXT;
+    ALTER TABLE mm_deals ADD COLUMN next_action TEXT;
+    CREATE UNIQUE INDEX mm_deal_business_guard ON mm_deals(business_id);
+    """
+
+
 def migrate(d, backup_path):
     manifest=Path(backup_path)/'manifest.json'
     if not manifest.is_file():raise ValueError('Verified backup required before migration')
@@ -261,7 +297,14 @@ def migrate(d, backup_path):
         p=Path(item.get('path',item.get('backup','')))
         if not p.is_file() or sha(p.read_bytes())!=item['sha256']:raise ValueError('Backup checksum mismatch')
     # executescript begins its own explicit transaction; no half-applied migration.
-    sql='BEGIN IMMEDIATE;\n'+SCHEMA
+    prelude = _operator_upgrade_sql(d)
+    if prelude:
+        expected = Path(backup_path).resolve() / "money_machine.db"
+        if expected.is_symlink() or not any(
+            Path(item.get("path", "")).resolve() == expected for item in doc["items"]
+        ):
+            raise ValueError("Operator migration requires a verified database snapshot")
+    sql='BEGIN IMMEDIATE;\n'+prelude+SCHEMA
     # CREATE TABLE IF NOT EXISTS leaves existing legacy columns unchanged.
     # Unknown historical timestamps stay NULL instead of claiming a migration-time event.
     for table, column in (

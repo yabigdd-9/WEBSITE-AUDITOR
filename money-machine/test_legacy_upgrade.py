@@ -66,3 +66,53 @@ class LegacyUpgrade(unittest.TestCase):
         self.assertFalse(report["all_passed"])
         self.assertTrue(any(not gate["passed"] for gate in report["gates"].values()))
         self.assertEqual(path.read_bytes(), before)
+
+
+class OperatorUpgrade(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "database").mkdir()
+        self.db = sqlite3.connect(self.root / "database/money_machine.db")
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE mm_deals(id INTEGER PRIMARY KEY,business_id INTEGER NOT NULL,stage TEXT,updated_at TEXT);
+            CREATE TABLE mm_proposals(id INTEGER PRIMARY KEY,business_id,recipient,price_nzd,style,deadline,created_at);
+            CREATE TABLE mm_receipts(id INTEGER PRIMARY KEY,kind,business_id,object_id,source_system,external_id,
+                                     artifact_path,artifact_hash,verified_by,verified_at,occurred_at,verification_note);
+            INSERT INTO mm_deals VALUES(7,9,'SUPPRESSED','2026-01-01');
+        """)
+
+    def test_repeated_upgrade_preserves_deal_identity_and_suppression(self):
+        backup = core.backup(self.root)
+        for _ in range(2):
+            core.migrate(self.db, backup)
+            row = self.db.execute("SELECT id,business_id,stage,due,next_action FROM mm_deals").fetchone()
+            self.assertEqual(row, (7, 9, "SUPPRESSED", None, None))
+            self.db.execute("SELECT price_cents,send_receipt FROM mm_proposals")
+            self.db.execute("SELECT amount_cents,content_hash FROM mm_receipts")
+
+    def test_ambiguous_data_rolls_back_before_replacing_tables(self):
+        for sql in ("INSERT INTO mm_proposals(id) VALUES(1)",
+                    "INSERT INTO mm_receipts(id) VALUES(1)",
+                    "INSERT INTO mm_deals VALUES(8,9,'DISCOVERED',NULL)"):
+            with self.subTest(sql=sql):
+                self.db.execute(sql)
+                self.db.commit()
+                before = list(self.db.iterdump())
+                with self.assertRaises(sqlite3.IntegrityError):
+                    core.migrate(self.db, core.backup(self.root))
+                self.assertEqual(list(self.db.iterdump()), before)
+                self.db.executescript("DELETE FROM mm_proposals; DELETE FROM mm_receipts; DELETE FROM mm_deals WHERE id=8;")
+
+    def test_referenced_table_is_not_redirected(self):
+        self.db.execute("CREATE TABLE history(receipt INTEGER REFERENCES mm_receipts(id))")
+        with self.assertRaisesRegex(ValueError, "Referenced legacy"):
+            core.migrate(self.db, core.backup(self.root))
+
+    def test_manifest_without_database_cannot_authorize_upgrade(self):
+        backup = core.backup(self.root)
+        (backup / "manifest.json").write_text('{"items":[]}')
+        with self.assertRaisesRegex(ValueError, "verified database snapshot"):
+            core.migrate(self.db, backup)
