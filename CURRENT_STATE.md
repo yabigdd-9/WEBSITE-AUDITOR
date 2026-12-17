@@ -91,12 +91,31 @@ All agent-executable workpaths (P0–P8 + all 55 INTEGRATOR_TASK_LIST tasks) are
 
 **Next: v33 planning — all v32 closeout complete ✅**
 
+**v33 Gate A8 — Campaign Configs COMPLETE (2026-12-17):**
+- ✅ 3 pilot campaign configs reviewed and approved:
+  - `canterbury_plumbing` — 19 candidates (plumber christchurch, plumbing christchurch, gas fitter christchurch)
+  - `canterbury_electrical` — 20 candidates (electrician christchurch, electrical services christchurch)
+  - `canterbury_building` — 2 new (18 duplicates from prior campaigns)
+- ✅ SearXNG operational at 127.0.0.1:8888 — returns 20 results, status OK
+- ✅ `discover-campaign` CLI working for all 3 campaigns (dry-run verified 41 total candidates)
+- ✅ Pipeline processing: DISCOVERED (62) → AUDIT_PENDING (59) via active workers
+- ✅ `mm doctor`: db_integrity=ok, models_enabled=false, searxng=OK, $0 model cost
+- ✅ All core CLI commands verified: discover-campaign, searxng-verify, health --pipeline-detail, prospect-select, quote, approval-check, approval-decide, transport-preflight, transport-status, transport-send, outcomes, consent-record, audit-packet, send-enable, send-execute
+
 **SonarCloud status (2026-12-16):**
 - ✅ Reporting step fixed: no more 403 error on PR events
 - ✅ Quality gate status retrieved and displayed correctly
 - ⚠️ Quality gate FAILS (pre-existing): new_coverage 53.5% < 80%, new_reliability_rating 3 > 1, new_security_rating 5 > 1
 - PR #148 merged via admin bypass (required status check overridden)
 - Other failing checks (hosted-tests, crash-and-export) are pre-existing dependency issues (missing pydantic_settings)
+
+**v33 Gates Status (2026-12-17):**
+| Gate | Status |
+|------|--------|
+| **Gate A8** | ✅ Campaign configs approved |
+| **Gates B11, B12** | ✅ Approved (qualification thresholds, 'no email required' pilot) |
+| **Run discovery campaigns** | ✅ 41 candidates discovered, pipeline processing |
+| **Gates C10-C17** | ⏳ Ready for Operator per-prospect approvals |
 
 **All cloud/Postgres tests now PASS** (fixed 2026-12-16):
 - Restored ACTIONS/ERRORS taxonomy (`budget`, `pause`, `quota_exhausted`)
