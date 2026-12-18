@@ -30,7 +30,7 @@ def sample(run=None, *, jobs=None, artifacts=None):
         "created_at": "2026-11-17T05:15:00Z",
     }
     jobs = [{"name": "draft-pipeline", "conclusion": "success"}] if jobs is None else jobs
-    artifacts = [checkpoint()] if artifacts is None else artifacts
+    artifacts = ([checkpoint()] if artifacts is None else artifacts) + [dict(checkpoint(), name="pipeline-postgres-backup")]
     seen = []
 
     def fetch(path):
@@ -62,9 +62,16 @@ class DurableScheduleHealthTests(unittest.TestCase):
     def test_due_slot_has_six_hour_grace(self):
         self.assertEqual(health.latest_expected_slot(TUESDAY), DUE)
         just_before_grace = datetime(2026, 11, 17, 10, 49, tzinfo=timezone.utc)
-        last_friday = datetime(2026, 11, 13, 4, 50, tzinfo=timezone.utc)
-        self.assertEqual(health.latest_expected_slot(just_before_grace), last_friday)
-        self.assertEqual(health.latest_expected_slot(TUESDAY + timedelta(days=1)), DUE)
+        previous = DUE - timedelta(hours=6)
+        self.assertEqual(health.latest_expected_slot(just_before_grace), previous)
+        self.assertEqual(health.latest_expected_slot(TUESDAY + timedelta(days=1)), DUE + timedelta(days=1))
+
+    def test_missing_postgres_backup(self):
+        fetch, _ = sample()
+        def missing(path):
+            return {"artifacts": [checkpoint()]} if "/artifacts" in path else fetch(path)
+        with self.assertRaisesRegex(RuntimeError, "PostgreSQL"):
+            health.verify_health(TUESDAY, missing, REPO)
 
     def test_utc_required(self):
         with self.assertRaises(ValueError):
@@ -79,7 +86,7 @@ class DurableScheduleHealthTests(unittest.TestCase):
         self.assertEqual(result["run_id"], 77)
         self.assertTrue(result["checkpoint_present"])
         self.assertEqual(result["checkpoint_expires_utc"], "2026-12-17T13:55:00+00:00")
-        self.assertEqual(result["retention_required_until_utc"], "2026-11-20T10:50:00+00:00")
+        self.assertEqual(result["retention_required_until_utc"], "2026-11-17T16:50:00+00:00")
         self.assertEqual(len(calls), 3)
         self.assertIn("event=schedule", calls[0])
 
@@ -124,12 +131,12 @@ class DurableScheduleHealthTests(unittest.TestCase):
                     health.verify_health(TUESDAY, fetch, REPO)
 
     def test_checkpoint_must_survive_next_slot_and_grace(self):
-        for expires_at in ("2026-11-20T04:51:00Z", "2026-11-20T10:50:00Z"):
+        for expires_at in ("2026-11-17T10:51:00Z", "2026-11-17T16:50:00Z"):
             with self.subTest(expires_at=expires_at):
                 fetch, _ = sample(artifacts=[checkpoint(expires_at)])
                 with self.assertRaisesRegex(RuntimeError, "expires before"):
                     health.verify_health(TUESDAY, fetch, REPO)
-        fetch, _ = sample(artifacts=[checkpoint("2026-11-20T10:50:01Z")])
+        fetch, _ = sample(artifacts=[checkpoint("2026-11-17T16:50:01Z")])
         self.assertTrue(health.verify_health(TUESDAY, fetch, REPO)["checkpoint_present"])
 
     def test_missing_or_invalid_expiry_is_unverified(self):
@@ -139,19 +146,19 @@ class DurableScheduleHealthTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     health.verify_health(TUESDAY, fetch, REPO)
 
-    def test_friday_checkpoint_covers_the_weekend(self):
+    def test_friday_checkpoint_covers_next_window(self):
         friday = TUESDAY + timedelta(days=3)
         run = {
             "id": 78, "event": "schedule", "head_branch": "master",
             "status": "completed", "conclusion": "success",
             "created_at": "2026-11-20T05:15:00Z",
         }
-        fetch, _ = sample(run, artifacts=[checkpoint("2026-11-23T10:50:01Z")])
+        fetch, _ = sample(run, artifacts=[checkpoint("2026-11-20T16:50:00Z")])
         with self.assertRaisesRegex(RuntimeError, "expires before"):
             health.verify_health(friday, fetch, REPO)
-        fetch, _ = sample(run, artifacts=[checkpoint("2026-11-24T10:50:01Z")])
+        fetch, _ = sample(run, artifacts=[checkpoint("2026-11-20T16:50:01Z")])
         result = health.verify_health(friday, fetch, REPO)
-        self.assertEqual(result["retention_required_until_utc"], "2026-11-24T10:50:00+00:00")
+        self.assertEqual(result["retention_required_until_utc"], "2026-11-20T16:50:00+00:00")
 
     def test_missing_empty_or_expired_checkpoint_fails(self):
         for artifacts in [
