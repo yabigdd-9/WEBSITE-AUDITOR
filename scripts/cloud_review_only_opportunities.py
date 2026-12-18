@@ -272,12 +272,24 @@ def _summary(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def retry_sites(sites, raw):
+    """Only positions in the checked-out allowlist may cross runner boundaries."""
+    indices = json.loads(raw)
+    if (not isinstance(indices, list) or not indices or len(indices) > len(sites)
+            or any(type(i) is not int or i < 0 or i >= len(sites) for i in indices)
+            or indices != sorted(set(indices))):
+        raise ValueError("Invalid allowlist retry selection")
+    return [sites[i] for i in indices]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--allowlist", type=Path, default=Path("clients.txt"))
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--all", action="store_true", help="Review every allowlisted site")
     selection.add_argument("--site-index", type=int, default=0)
+    selection.add_argument("--retry", action="store_true")
+    selection.add_argument("--defer-incomplete", action="store_true")
     args = parser.parse_args(argv)
     repo = Path(__file__).resolve().parent.parent
     try:
@@ -285,7 +297,9 @@ def main(argv: list[str] | None = None) -> int:
         sites = load_sites(repo / args.allowlist)
         if not args.all and not 0 <= args.site_index < len(sites):
             raise ValueError("Site index must select an approved allowlist entry")
-        selected = sites if args.all else [sites[args.site_index]]
+        selected = sites if args.all or args.defer_incomplete else [sites[args.site_index]]
+        if args.retry:
+            selected = retry_sites(sites, os.environ.get("WA_RETRY_INDICES", ""))
         with tempfile.TemporaryDirectory(prefix="wa-review-shortlist-") as tmp:
             public_key = os.environ.get("MM_REPORT_PUBLIC_KEY_B64", "").strip()
             encrypt_requested = bool(public_key) and (
@@ -318,7 +332,18 @@ def main(argv: list[str] | None = None) -> int:
             if destination:
                 with Path(destination).open("a", encoding="utf-8") as stream:
                     stream.write(summary)
-            return 0 if all(row["status"] == "COMPLETE" for row in rows) else 2
+            if len(rows) != len(selected) or not rows:
+                raise ValueError("Missing audit results")
+            pending = [i for i, row in enumerate(rows) if row["status"] != "COMPLETE"]
+            if pending and args.defer_incomplete and encrypt_requested:
+                output = os.environ.get("GITHUB_OUTPUT")
+                if not output:
+                    raise ValueError("Retry output missing")
+                with Path(output).open("a", encoding="utf-8") as stream:
+                    print("retry=" + json.dumps(pending), file=stream)
+                print("Incomplete audits deferred to one fresh runner")
+                return 0
+            return 2 if pending else 0
     except (OSError, ValueError, RuntimeError) as exc:
         # Never echo error strings that may embed untrusted site content.
         print(f"REVIEW SHORTLIST BLOCKED ({type(exc).__name__})")
