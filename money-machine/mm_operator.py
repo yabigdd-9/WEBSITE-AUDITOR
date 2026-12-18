@@ -312,6 +312,29 @@ def cmd_dead_letter_resolve(reason):
     }
 
 
+def quote_file(name, *, output=False):
+    """Restrict quote files to a private, non-symlinked working directory."""
+    import re
+    import stat
+
+    suffix = r"json" if output else r"(?:txt|md)"
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}\." + suffix, name):
+        raise ValueError("Expected a simple quote filename in the quotes directory")
+    parent = root() / "quotes"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL if output else os.O_RDONLY | os.O_NONBLOCK
+        fd = os.open(name, flags | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 1000000:
+            os.close(fd)
+            raise ValueError("Expected a small regular quote file")
+        return os.fdopen(fd, "w" if output else "r", encoding="utf-8")
+    finally:
+        os.close(directory)
+
+
 def main(argv=None):
     from mm_core import connect, root
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='cmd',required=True)
@@ -399,7 +422,7 @@ def main(argv=None):
     q=s.add_parser('reply');q.add_argument('id',type=int);q.add_argument('--classification',choices=list(REPLY_ACTIONS),required=True);q.add_argument('--receipt',type=int,required=True)
     q=s.add_parser('suppress');q.add_argument('--address',required=True);q.add_argument('--reason',required=True)
     q=s.add_parser('stage');q.add_argument('id',type=int);q.add_argument('--stage',choices=STAGES,required=True);q.add_argument('--next-action',required=True);q.add_argument('--due')
-    q=s.add_parser('quote');q.add_argument('id',type=int,nargs='?');q.add_argument('--recipient');q.add_argument('--body-file');q.add_argument('--price-nzd',type=int);q.add_argument('--business-id',type=int,help='Generate deterministic quote for business');q.add_argument('--output',help='Output quote to JSON file')
+    q=s.add_parser('quote');q.add_argument('id',type=int,nargs='?');q.add_argument('--recipient');q.add_argument('--body-file');q.add_argument('--price-nzd',type=int);q.add_argument('--business-id',type=int,help='Generate deterministic quote for business');q.add_argument('--output',help='New .json filename inside MM_ROOT/quotes. Body inputs use .txt or .md in the same directory.')
     q=s.add_parser('price');q.add_argument('--problem',choices=list(OFFERS),required=True);q.add_argument('--hours-low',type=float);q.add_argument('--hours-high',type=float)
     q=s.add_parser('score');q.add_argument('id',type=int);q.add_argument('--inputs',required=True)
     q=s.add_parser('demo-qa');q.add_argument('id',type=int);q.add_argument('--path',required=True)
@@ -936,10 +959,11 @@ def main(argv=None):
                     import mm_intelligence
                     result=mm_intelligence.generate_quote_for_business(d, a.business_id)
                     if a.output:
-                        with open(a.output, 'w', encoding='utf-8') as f:
+                        with quote_file(a.output, output=True) as f:
                             json.dump(result, f, indent=2)
                 else:
-                    result={'proposal_id':create_proposal(d,a.id,a.recipient,Path(a.body_file).read_text(),a.price_nzd*100)}
+                    with quote_file(a.body_file) as body:
+                        result={'proposal_id':create_proposal(d,a.id,a.recipient,body.read(),a.price_nzd*100)}
             elif a.cmd=='score':result=save_score(d,a.id,latest_evidence(d,a.id),**json.loads(Path(a.inputs).read_text()))
             elif a.cmd=='demo-qa':result=demo_qa(d,a.id,a.path)
             elif a.cmd=='model-request':result=model_request(d,a.model,a.provider,a.purpose)

@@ -12,7 +12,6 @@ import json
 import os
 import re
 import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 
 from scripts.review_ledger import _is_safe_db_location
@@ -376,6 +375,7 @@ class PipelineStore:
         def __enter__(self):
             import random
             import time
+
             from scripts.operational_ledger import OperationalLedger
 
             for attempt in range(self._max_retries):
@@ -431,8 +431,8 @@ class PipelineStore:
             raise sqlite3.OperationalError("Database is locked after multiple retries")
 
         def __exit__(self, exc_type, exc_val, exc_tb):
-            import time
             import random
+            import time
 
             try:
                 if exc_type is not None:

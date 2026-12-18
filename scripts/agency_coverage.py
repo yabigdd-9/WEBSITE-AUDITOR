@@ -4,7 +4,6 @@ import json
 import sys
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
 
 
 def coverage(packets, now):
@@ -34,8 +33,8 @@ def coverage(packets, now):
 
 
 if __name__ == "__main__":
-    result = coverage(
-        (json.loads(Path(p).read_text()) for p in sys.argv[1:]), datetime.now(timezone.utc)
-    )
+    if len(sys.argv) != 1:
+        raise SystemExit("Supply a JSON array of decrypted review packets on stdin")
+    result = coverage(json.load(sys.stdin), datetime.now(timezone.utc))
     print(json.dumps(result, indent=2))
     sys.exit(int(bool(result["missing_utc"] or result["duplicates"])))

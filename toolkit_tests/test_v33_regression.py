@@ -367,3 +367,22 @@ class ReviewIsolation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mm_transport.execute_send(d,1)
         d.close()
+
+class QuoteFiles(unittest.TestCase):
+    def test_quote_scope(self):
+        from unittest.mock import patch
+        from mm_operator import quote_file
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, MM_ROOT=tmp):
+            with quote_file('estimate.json', output=True) as output:
+                output.write('{}')
+            with self.assertRaises(FileExistsError):
+                quote_file('estimate.json', output=True)
+            with self.assertRaises(ValueError):
+                quote_file('../outside.txt')
+            folder = Path(tmp) / 'quotes'
+            (folder / 'body.txt').write_text('Scope')
+            with quote_file('body.txt') as body:
+                self.assertEqual(body.read(), 'Scope')
+            (folder / 'link.txt').symlink_to(folder / 'body.txt')
+            with self.assertRaises(OSError):
+                quote_file('link.txt')

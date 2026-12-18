@@ -6,3 +6,4 @@ select * from agency_ops.commercial_daily order by day desc limit 30;
 select * from agency_ops.soak order by window_start desc limit 7;
 select blocker,count(*) from agency_ops.review_backlog group by blocker;
 select * from agency_ops.observed_reviews order by observed desc limit 48;
+select * from agency_ops.owner_status;
