@@ -110,6 +110,17 @@ class OutcomeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.apply(self.item("payment", "confirmed", amount_minor=value, currency="NZD"))
 
+    def test_aud_separate(self):
+        self.apply(self.item("invoice", "issued"),
+                   self.item("payment", "confirmed", amount_minor=900, currency="AUD"),
+                   self.item("cost", "confirmed", amount_minor=100, currency="NZD"))
+        with self.assertRaises(ValueError):
+            self.apply(self.item("payment", "refunded", amount_minor=20, currency="NZD"))
+        metrics = p.metrics(self.state)
+        self.assertEqual(metrics["confirmed_revenue_minor"], 0)
+        self.assertEqual(metrics["by_currency"]["AUD"]["net_receipts_minor"], 900)
+        self.assertEqual(metrics["by_currency"]["NZD"]["cash_balance_change_minor"], -100)
+
     def test_evidence_and_owner_attestation_required(self):
         item = self.item("invoice", "issued")
         with self.assertRaises(ValueError):
