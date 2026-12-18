@@ -194,7 +194,7 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 
 **Status:** IN PROGRESS — cross-cutting gaps closed, human gates pending
 
-**Canonical branch for v33:** `upgrade/v33-execution` — committed to `992cea47`
+**Canonical branch for v33:** `upgrade/v33-execution` — committed to `2992973` (plus `992cea47`)
 
 ### Workpath A: SearXNG Discovery Campaigns ✅ IMPLEMENTED
 - `config/discovery_campaigns.yaml` — 20+ campaign configs across NZ regions (existing)
@@ -229,6 +229,18 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - X5: `state/alert-rules.yaml` with 6 rules — dead-letter growth, disk free, heartbeat age, discovery campaign failure, pipeline stall >2h, send without approval (committed 992cea47)
 - X6: Integrator approves 24h+ soak test plan — PENDING
 
+### Owner specification commercial prerequisites (2026-12-19)
+
+Owner specification (`/Users/dd/Downloads/Website_Auditor_Codex_Specification.md`) dated 19 December 2026 sets commercial direction. Prerequisites not yet addressed in v33:
+
+- **Cloud hosting / no Mac dependence** (spec constraint §8): supervisor currently runs Mac-local via cron + local SearXNG. Spec requires GitHub Actions, Supabase, Vercel hosting with no dependence on owner's Mac. Not yet addressed.
+- **AU/NZ commercial messaging law verification** (spec §20): must verify current requirements and document lawful eligibility per recipient before any send activation. Not yet done.
+- **Sender identity, functional unsubscribe, suppression lists** (spec §20): not yet implemented in transport layer.
+- **Pricing floors validation** (spec §23): reference prices unvalidated; owner must approve service floors before activation.
+- **Record reconciliation** (spec mission §5): reconcile GitHub, GitHub Actions, Supabase, Vercel, Gmail records before changing anything. Baseline: 11 genuine outreach messages in Gmail Sent since Nov 1; delivery/replies/revenue not yet verified.
+
+These prerequisites must be reconciled before clearing gate X6 and running the 24h+ soak, and before any commercial send activation.
+
 ### Verification (2026-12-19)
 - 15/15 v33 regression tests PASS
 - 16/16 pipeline tests PASS
@@ -240,7 +252,7 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - Supervisor restart recovery: ensure-running returns `already_running` (no duplicate restarts)
 
 ### Next Action
-Human gates A8, B11, B12, C10-C16, C17, X6 require explicit operator/integrator approval. After gate clearance, run 24h+ unattended soak, then Integrator-only merge to master (PR kept draft until gates green).
+Reconcile owner specification commercial prerequisites (cloud hosting, AU/NZ outreach law, sender identity/unsubscribe, pricing floors, record reconciliation) before clearing gates. Human gates A8, B11, B12, C10-C16, C17, X6 require explicit operator/integrator approval. After gate clearance, run 24h+ unattended soak, then Integrator-only merge to master (PR kept draft until gates green).
 
 ## Local setup and verification
 Use the existing project Python environment rather than relying on globally
