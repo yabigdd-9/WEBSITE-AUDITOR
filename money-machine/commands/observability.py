@@ -32,7 +32,7 @@ def handle(a: argparse.Namespace) -> dict:
             return cmd_dead_letter_resolve(a.reason)
         return mm_observability.dead_letter()
     elif a.cmd == "health":
-        return mm_observability.health()
+        return mm_observability.health(show_pipeline_detail=getattr(a, 'pipeline_detail', False))
     elif a.cmd == "metrics":
         return mm_observability.metrics()
     elif a.cmd == "queue":

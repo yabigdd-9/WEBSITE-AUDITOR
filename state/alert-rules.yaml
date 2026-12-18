@@ -1,0 +1,22 @@
+# WEBSITE-AUDITOR v33 alert rules (state/alert-rules.yaml)
+# Flat key: number YAML subset, parsed by mm_reporting.load_rules.
+# All thresholds are fail-closed: any breach raises an ALERT.
+# Zero paid spend, zero external sends, local-only.
+
+# Dead-letter queue growth per hour must be zero (no new dead letters).
+dead_lettered_growth_per_hour_max: 0
+
+# Minimum free disk in MB before alerting.
+disk_free_mb_min: 2048
+
+# Supervisor heartbeat must be fresher than this many seconds.
+heartbeat_age_seconds_max: 120
+
+# Max discovery campaign runs that return zero candidates / blocked in 24h.
+discovery_campaign_failure_max_per_24h: 0
+
+# Max hours without any pipeline state transition before stall alert.
+pipeline_stall_max_hours: 2
+
+# Max sends executed without an approval record in 24h (must be zero).
+send_without_approval_max_per_24h: 0

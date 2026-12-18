@@ -2,6 +2,7 @@
 """WEBSITES/BUISNESSaudits: deterministic local operator. Never sends or calls a model."""
 import argparse
 import contextlib
+from datetime import datetime
 from html.parser import HTMLParser
 import html
 import json
@@ -166,6 +167,8 @@ def run_day(d,write=True):
 def doctor(d, profile='default'):
     import shutil
     import ast
+    from urllib.request import urlopen
+    from urllib.error import URLError
     tools={}
     for name in ('hermes','python3','git','node','npm','npx','opencode','gh','himalaya'):
         p=shutil.which(name)
@@ -176,8 +179,37 @@ def doctor(d, profile='default'):
             if not p.stat().st_size:raise ValueError('Empty script')
             ast.parse(p.read_text())
         except (ValueError,SyntaxError) as e:broken.append({'path':str(p),'error':str(e)})
+    # SearXNG health check
+    searxng_status = {'endpoint': 'http://127.0.0.1:8888', 'status': 'UNKNOWN', 'detail': ''}
+    try:
+        with urlopen('http://127.0.0.1:8888/search?q=test&format=json', timeout=5) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode('utf-8'))
+                if 'results' in data:
+                    searxng_status['status'] = 'OK'
+                    searxng_status['detail'] = f"Returned {len(data['results'])} results"
+                else:
+                    searxng_status['status'] = 'ERROR'
+                    searxng_status['detail'] = 'Invalid response format: missing results'
+            else:
+                searxng_status['status'] = 'ERROR'
+                searxng_status['detail'] = f'HTTP {resp.status}'
+    except URLError as e:
+        searxng_status_detail = str(e)
+        if 'Connection refused' in searxng_status_detail:
+            searxng_status['status'] = 'UNAVAILABLE'
+            searxng_status['detail'] = 'Connection refused - is SearXNG running on 127.0.0.1:8888?'
+        elif 'timed out' in searxng_status_detail.lower():
+            searxng_status['status'] = 'TIMEOUT'
+            searxng_status['detail'] = 'Request timed out'
+        else:
+            searxng_status['status'] = 'ERROR'
+            searxng_status['detail'] = searxng_status_detail
+    except Exception as e:
+        searxng_status['status'] = 'ERROR'
+        searxng_status['detail'] = str(e)
     import mm_test_capabilities
-    return {'generated_at':now(),'profile':profile,'tools':tools,'broken_python':broken,'db_integrity':d.execute('PRAGMA integrity_check').fetchone()[0],'foreign_key_errors':[list(x) for x in d.execute('PRAGMA foreign_key_check')],'models_enabled':False,'model_calls':0,'capabilities':mm_test_capabilities.capabilities(),'limitation':'Read-only inventory. Presence does not prove a service works. Runtime processes and system cron may need separate host access.'}
+    return {'generated_at':now(),'profile':profile,'tools':tools,'broken_python':broken,'db_integrity':d.execute('PRAGMA integrity_check').fetchone()[0],'foreign_key_errors':[list(x) for x in d.execute('PRAGMA foreign_key_check')],'models_enabled':False,'model_calls':0,'capabilities':mm_test_capabilities.capabilities(),'searxng':searxng_status,'limitation':'Read-only inventory. Presence does not prove a service works. Runtime processes and system cron may need separate host access.'}
 
 def cmd_dead_letter_resolve(reason):
     """Resolve quarantined test-fixture dead letters without retrying them."""
@@ -281,8 +313,12 @@ def cmd_dead_letter_resolve(reason):
 
 
 def main(argv=None):
+    from mm_core import connect, root
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='cmd',required=True)
     for cmd in ('daily','run-day','status','money','learn','backup','init','health','metrics','errors','queue','observability-snapshot'):s.add_parser(cmd)
+    # Add --pipeline-detail flag to health command
+    health_parser = s._name_parser_map['health']
+    health_parser.add_argument('--pipeline-detail', action='store_true', help='Show per-campaign pipeline stats')
     # Add --root-causes flag to errors command
     errors_parser = s._name_parser_map['errors']
     errors_parser.add_argument('--root-causes', '--root-cases', dest='root_causes', action='store_true', help='Show root causes of recurring errors from pipeline')
@@ -290,9 +326,17 @@ def main(argv=None):
     q.add_argument('--source',required=True)
     q=s.add_parser('dead-letter')
     dl=q.add_subparsers(dest='dead_letter_action')
+    l=dl.add_parser('list')
+    l.add_argument('--limit',type=int,default=100)
+    l.add_argument('--state',choices=['RETRYABLE_FAILURE','PERMANENT_FAILURE'])
     r=dl.add_parser('resolve')
     r.add_argument('--all',action='store_true',required=True)
     r.add_argument('--reason',required=True)
+    rt=dl.add_parser('retry')
+    rt.add_argument('--business-id',type=int,required=True)
+    sp=dl.add_parser('suppress')
+    sp.add_argument('--business-id',type=int,required=True)
+    sp.add_argument('--reason',required=True)
     q=s.add_parser('doctor');q.add_argument('--profile',default='default')
     s.add_parser('obsidian-sync')
     s.add_parser('obsidian-status')
@@ -330,9 +374,17 @@ def main(argv=None):
     s.add_parser('email-rollback')
     q=s.add_parser('discover-import');q.add_argument('--file',required=True);q.add_argument('--region',default='');q.add_argument('--source',default='import');q.add_argument('--dry-run',action='store_true')
     q=s.add_parser('discover-search');q.add_argument('--query',required=True);q.add_argument('--region',required=True);q.add_argument('--endpoint',default='http://127.0.0.1:8888');q.add_argument('--limit',type=int,default=20);q.add_argument('--dry-run',action='store_true')
+    q=s.add_parser('discover-campaign');q.add_argument('--campaign');q.add_argument('--dry-run',action='store_true');q.add_argument('--config',default='config/discovery_campaigns.yaml');q.add_argument('--limit',type=int);q.add_argument('--list',action='store_true')
+    q=s.add_parser('searxng-verify');q.add_argument('--endpoint',default='http://127.0.0.1:8888');q.add_argument('--timeout',type=int,default=10)
     q=s.add_parser('audit-backfill');q.add_argument('--id',type=int,action='append',dest='ids');q.add_argument('--no-delay',action='store_true')
     q=s.add_parser('discover-contacts');q.add_argument('--id',type=int,required=True);q.add_argument('--no-delay',action='store_true')
     q=s.add_parser('report');q.add_argument('granularity',nargs='?',choices=['daily'],default='daily');s.add_parser('alerts');s.add_parser('rotate-logs')
+    # Workpath C commands
+    q=s.add_parser('approval-request');q.add_argument('id',type=int,help='Business ID to request approval for')
+    q=s.add_parser('consent-record');q.add_argument('id',type=int);q.add_argument('--basis',required=True);q.add_argument('--ratified-by',required=True)
+    q=s.add_parser('send-enable');q.add_argument('id',type=int);q.add_argument('--transport',default='gmail');q.add_argument('--confirm',action='store_true',required=True)
+    q=s.add_parser('send-execute');q.add_argument('id',type=int)
+    q=s.add_parser('pilot-status');q.add_argument('--format',choices=['json','table'],default='json')
     q=s.add_parser('intake');q.add_argument('--name',required=True);q.add_argument('--url',required=True);q.add_argument('--region',required=True);q.add_argument('--source',required=True)
     q=s.add_parser('audit');q.add_argument('id',type=int);q.add_argument('--url',required=True);q.add_argument('--observation',required=True);q.add_argument('--limitation',required=True);q.add_argument('--capture',required=True);q.add_argument('--status',choices=['verified','partial','refuted','unverified'],required=True);q.add_argument('--method',required=True);q.add_argument('--confidence',type=float,required=True);q.add_argument('--claim-type',choices=CLAIM_TYPES,default='observed_fact')
     q=s.add_parser('contact');q.add_argument('id',type=int);q.add_argument('--recipient',required=True);q.add_argument('--url',required=True);q.add_argument('--capture',required=True);q.add_argument('--relevance',required=True)
@@ -347,21 +399,24 @@ def main(argv=None):
     q=s.add_parser('reply');q.add_argument('id',type=int);q.add_argument('--classification',choices=list(REPLY_ACTIONS),required=True);q.add_argument('--receipt',type=int,required=True)
     q=s.add_parser('suppress');q.add_argument('--address',required=True);q.add_argument('--reason',required=True)
     q=s.add_parser('stage');q.add_argument('id',type=int);q.add_argument('--stage',choices=STAGES,required=True);q.add_argument('--next-action',required=True);q.add_argument('--due')
-    q=s.add_parser('quote');q.add_argument('id',type=int);q.add_argument('--recipient',required=True);q.add_argument('--body-file',required=True);q.add_argument('--price-nzd',type=int,required=True)
+    q=s.add_parser('quote');q.add_argument('id',type=int,nargs='?');q.add_argument('--recipient');q.add_argument('--body-file');q.add_argument('--price-nzd',type=int);q.add_argument('--business-id',type=int,help='Generate deterministic quote for business');q.add_argument('--output',help='Output quote to JSON file')
     q=s.add_parser('price');q.add_argument('--problem',choices=list(OFFERS),required=True);q.add_argument('--hours-low',type=float);q.add_argument('--hours-high',type=float)
     q=s.add_parser('score');q.add_argument('id',type=int);q.add_argument('--inputs',required=True)
     q=s.add_parser('demo-qa');q.add_argument('id',type=int);q.add_argument('--path',required=True)
     q=s.add_parser('model-request');q.add_argument('--model',required=True);q.add_argument('--provider',required=True);q.add_argument('--purpose',required=True)
     q=s.add_parser('experiment');q.add_argument('id',type=int);q.add_argument('--industry',required=True);q.add_argument('--problem',choices=ONTOLOGY,required=True);q.add_argument('--offer',required=True);q.add_argument('--price-band',required=True);q.add_argument('--style',required=True);q.add_argument('--demo-type',required=True)
     q=s.add_parser('run-job');q.add_argument('--key',required=True);q.add_argument('--kind',choices=['status','learn'],required=True)
-    q=s.add_parser('pipeline-run');q.add_argument('--worker',action='append');q.add_argument('--limit',type=int,default=1)
-    s.add_parser('pipeline-status')
+    q=s.add_parser('pipeline-run');q.add_argument('--worker',action='append');q.add_argument('--limit',type=int,default=1);q.add_argument('--dry-run',action='store_true');q.add_argument('--cycles',type=int);q.add_argument('--sleep',type=float,default=60);q.add_argument('--report-every',type=int,default=10)
+    q=s.add_parser('pipeline-status');q.add_argument('--state');q.add_argument('--business-id',type=int)
     q=s.add_parser('pipeline-enqueue');q.add_argument('id',type=int);q.add_argument('--state',default='DISCOVERED')
     q=s.add_parser('pipeline-requeue');q.add_argument('id',type=int);q.add_argument('--reason',required=True);q.add_argument('--actor',default='operator')
     q=s.add_parser('pipeline-transition');q.add_argument('id',type=int);q.add_argument('--to',required=True);q.add_argument('--actor',required=True);q.add_argument('--reason',required=True)
     s.add_parser('pipeline-health')
+    q=s.add_parser('prospect-select');q.add_argument('--state',choices=['DEMO_READY','APPROVAL_PENDING','AWAITING_APPROVAL','APPROVED_TO_SEND'],default='DEMO_READY');q.add_argument('--limit',type=int,default=3);q.add_argument('--output')
     q=s.add_parser('approval-check');q.add_argument('id',type=int)
     q=s.add_parser('approval-decide');q.add_argument('approval_id',type=int);q.add_argument('--actor',required=True);q.add_argument('--reason',required=True)
+    # Phase 2 commands (post-approval automation)
+    q=s.add_parser('phase2-run');q.add_argument('--dry-run',action='store_true')
     s.add_parser('model-routes')
     q=s.add_parser('agent-policy-check');q.add_argument('--file',required=True)
     q=s.add_parser('challenger-eval');q.add_argument('--golden',required=True);q.add_argument('--baseline',required=True);q.add_argument('--challenger',required=True);q.add_argument('--min-improvement',type=float,default=0.01)
@@ -399,7 +454,7 @@ def main(argv=None):
         print(json.dumps({'rotated':result},indent=2));return 0
     if a.cmd=='health':
         import mm_observability
-        result=mm_observability.health();print(json.dumps(result,indent=2,default=str));return 0
+        result=mm_observability.health(show_pipeline_detail=getattr(a, 'pipeline_detail', False));print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd in ('health','metrics','errors','queue','dead-letter','observability-snapshot'):
         import mm_observability
         functions={
@@ -433,6 +488,48 @@ def main(argv=None):
             result = mm_transport.dispatch(execute=a.execute)
         else:
             result=mm_transport.status() if a.cmd=='transport-status' else mm_transport.preflight_packet(json.loads(Path(a.packet).read_text()))
+        print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd in ('send-enable','send-execute'):
+        import mm_transport
+        from mm_core import connect, root
+        r = root()
+        with contextlib.closing(connect(r / "database" / "money_machine.db")) as d, d:
+            if a.cmd == 'send-enable':
+                result = mm_transport.enable_send(d, a.id, a.transport, a.confirm)
+            else:
+                result = mm_transport.execute_send(d, a.id)
+        print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd == 'pilot-status':
+        import mm_reporting
+        from mm_core import connect, root
+        from commands.reporting import _pilot_status
+        r = root()
+        with contextlib.closing(connect(r / "database" / "money_machine.db", readonly=True)) as d:
+            result = _pilot_status(d, a.format)
+        print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd == 'approval-request':
+        import mm_approval
+        from mm_core import connect, root
+        r = root()
+        with contextlib.closing(connect(r / "database" / "money_machine.db")) as d, d:
+            mm_approval.migrate(d)
+            result = mm_approval.request_approval(d, a.id)
+        print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd == 'consent-record':
+        import mm_core as core
+        from mm_core import connect, root
+        r = root()
+        with contextlib.closing(connect(r / "database" / "money_machine.db")) as d, d:
+            bid = a.id
+            basis = a.basis
+            ratified_by = a.ratified_by
+            ts = core.now()
+            d.execute(
+                "INSERT INTO mm_contact_evidence(business_id, address_or_channel, source, contact_permission_basis, permission_basis, permission_verified_by, last_verified) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (bid, f"consent:{basis}", "operator_consent", basis, basis, ratified_by, ts),
+            )
+            result = {"business_id": bid, "basis": basis, "ratified_by": ratified_by, "recorded_at": ts}
         print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd in ('outcomes','outcome-record'):
         import mm_outcomes
@@ -512,6 +609,185 @@ def main(argv=None):
         result['source_rejections']=rejected
         result['external_sends']=0
         print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd=='discover-campaign':
+        import yaml
+        from mm_core import root
+        r=root()
+        if not r.exists():
+            raise ValueError(f"MM_ROOT directory does not exist: {r}")
+        config_path = r / 'money-machine' / a.config
+        if a.list:
+            with config_path.open(encoding='utf-8') as f:
+                config=yaml.safe_load(f)
+            campaigns_dict=config.get('campaigns',{})
+            out={'campaigns':[{'campaign_id':k,'name':v.get('name'),'description':v.get('description'),'region':v.get('region'),'query_template':v.get('query_template'),'enabled':v.get('enabled',True),'schedule_cron':v.get('schedule_cron')} for k,v in campaigns_dict.items()]}
+            print(json.dumps(out,indent=2,default=str));return 0
+        with config_path.open(encoding='utf-8') as f:
+            config=yaml.safe_load(f)
+        campaign=None
+        for k,v in config.get('campaigns',{}).items():
+            if k==a.campaign:
+                campaign=v;break
+        if not campaign:
+            raise ValueError(f"Campaign not found: {a.campaign}")
+        if not campaign.get('enabled',True):
+            raise ValueError(f"Campaign {a.campaign} is disabled")
+        # Merge with global defaults
+        global_defaults=config.get('global',{})
+        merged={**global_defaults,**campaign}
+        import mm_discovery
+        region=merged.get('region','')
+        endpoint=merged.get('endpoint','http://127.0.0.1:8888')
+        max_results=a.limit or merged.get('max_results_per_query', merged.get('max_results', 30))
+        source_lane=merged.get('source_provenance',{}).get('lane','searxng-campaign')
+        queries = campaign.get('queries', [])
+        if not queries:
+            # Fallback to query_template if queries not defined
+            query_template = merged.get('query_template', '')
+            if query_template:
+                queries = [query_template.replace('{region}', region)]
+            else:
+                raise ValueError(f"Campaign {a.campaign} has no queries defined")
+
+        # Run all queries and collect candidates, deduplicating across queries
+        all_candidates = []
+        seen_hosts = set()
+        query_results = []
+        for query in queries:
+            try:
+                candidates = mm_discovery.searxng_candidates(query, region, endpoint, max_results)
+                # Deduplicate across queries in this campaign run
+                unique_candidates = []
+                for c in candidates:
+                    if c["canonical_host"] not in seen_hosts:
+                        seen_hosts.add(c["canonical_host"])
+                        unique_candidates.append(c)
+                all_candidates.extend(unique_candidates)
+                query_results.append({
+                    "query": query,
+                    "candidates_found": len(candidates),
+                    "unique_added": len(unique_candidates),
+                })
+            except mm_discovery.SearchBlocked as e:
+                query_results.append({
+                    "query": query,
+                    "blocked": {"code": e.code, "endpoint": e.endpoint, "detail": e.detail},
+                })
+            except Exception as e:
+                query_results.append({
+                    "query": query,
+                    "error": str(e)[:200],
+                })
+
+        # Add source provenance to all candidates
+        for c in all_candidates:
+            c['source'] = f"searxng-campaign:{a.campaign}"
+            c['source_lane'] = source_lane
+
+        # Ingest all candidates
+        with contextlib.closing(connect()) as d,d:
+            result = mm_discovery.ingest(d, all_candidates, actor=f"mm-discover-campaign:{a.campaign}", dry_run=a.dry_run)
+
+        # Build comprehensive run summary
+        run_summary = {
+            "campaign_id": a.campaign,
+            "name": campaign.get("name", a.campaign),
+            "region": region,
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "endpoint": endpoint,
+            "dry_run": a.dry_run,
+            "queries": queries,
+            "max_results_per_query": max_results,
+            "query_results": query_results,
+            "total_candidates": len(all_candidates),
+            "ingest_summary": result.get("counts", {}),
+            "inserted": result.get("inserted", []),
+            "duplicates": result.get("duplicates", []),
+            "rejected": result.get("rejected", []),
+        }
+
+        # Persist campaign run to state/discovery-campaigns/
+        import json as _json
+        from datetime import datetime as _dt
+        state_dir = r / 'state' / 'discovery-campaigns'
+        state_dir.mkdir(parents=True, exist_ok=True)
+
+        # JSONL file per campaign
+        campaign_file = state_dir / f"{a.campaign}.jsonl"
+        record = {
+            "campaign_id": a.campaign,
+            "timestamp": _dt.utcnow().isoformat() + "Z",
+            "total_candidates": len(all_candidates),
+            "ingested": result.get("counts", {}).get("inserted", 0),
+            "duplicates": result.get("counts", {}).get("duplicates", 0),
+            "rejected": result.get("counts", {}).get("rejected", 0),
+            "dry_run": a.dry_run,
+        }
+        with campaign_file.open('a', encoding='utf-8') as f:
+            f.write(_json.dumps(record, sort_keys=True) + '\n')
+
+        # Also write a summary index
+        index_file = state_dir / "index.json"
+        index = []
+        if index_file.exists():
+            try:
+                index = _json.loads(index_file.read_text(encoding="utf-8"))
+            except Exception:
+                index = []
+        index.append(record)
+        index = index[-100:]  # Keep last 100
+        index_file.write_text(_json.dumps(index, indent=2, sort_keys=True))
+
+        # Record in campaign_businesses table
+        if not a.dry_run:
+            from mm_core import now as _now
+            ts = _now()
+            for item in result.get('inserted', []):
+                bid = item.get('business_id')
+                if bid and bid > 0:
+                    try:
+                        d.execute("INSERT OR IGNORE INTO campaign_businesses(campaign_id,business_id,assigned_at) VALUES(?,?,?)", (a.campaign, bid, ts))
+                    except Exception:
+                        pass
+
+        # Output the run summary
+        run_summary['external_sends'] = 0
+        print(json.dumps(run_summary, indent=2, default=str))
+        return 0
+    if a.cmd=='searxng-verify':
+        from urllib.request import urlopen
+        from urllib.error import URLError
+        endpoint=a.endpoint
+        timeout=a.timeout
+        result={'endpoint':endpoint,'status':'UNKNOWN','detail':'','timestamp':now()}
+        try:
+            with urlopen(f"{endpoint}/search?q=test&format=json",timeout=timeout) as resp:
+                if resp.status==200:
+                    data=json.loads(resp.read().decode('utf-8'))
+                    if 'results' in data:
+                        result['status']='OK'
+                        result['detail']=f"Returned {len(data['results'])} results"
+                    else:
+                        result['status']='ERROR'
+                        result['detail']='Invalid response format: missing results'
+                else:
+                    result['status']='ERROR'
+                    result['detail']=f'HTTP {resp.status}'
+        except URLError as e:
+            detail=str(e)
+            if 'Connection refused' in detail:
+                result['status']='UNAVAILABLE'
+                result['detail']='Connection refused - is SearXNG running?'
+            elif 'timed out' in detail.lower():
+                result['status']='TIMEOUT'
+                result['detail']='Request timed out'
+            else:
+                result['status']='ERROR'
+                result['detail']=detail
+        except Exception as e:
+            result['status']='ERROR'
+            result['detail']=str(e)
+        print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd=='audit-backfill':
         import mm_evidence_ops
         with contextlib.closing(connect()) as d,d:
@@ -562,33 +838,51 @@ def main(argv=None):
             a.min_improvement,
         )
         print(json.dumps(result,indent=2));return 0
-    if a.cmd in ('pipeline-run','pipeline-status','pipeline-enqueue','pipeline-requeue','pipeline-transition','pipeline-health','approval-check','approval-decide','model-plan','deploy-check'):
-        import mm_pipeline, mm_approval, mm_model_router, mm_workers
-        readonly=a.cmd in ('approval-check',)
-        with contextlib.closing(connect(readonly=readonly)) as d, d:
-            mm_pipeline.migrate(d);mm_approval.migrate(d)
-            if a.cmd=='pipeline-status':result=mm_pipeline.health(d)
+    if a.cmd in ('pipeline-run','pipeline-status','pipeline-enqueue','pipeline-requeue','pipeline-transition','pipeline-health','prospect-select','approval-check','approval-decide','model-plan','deploy-check','phase2-run','email-status'):
+        import mm_pipeline, mm_approval, mm_model_router, mm_workers, mm_email_store
+        from mm_core import connect
+        readonly=a.cmd in ('approval-check','email-status')
+        with contextlib.closing(connect(readonly=readonly)) as d:
+            if not readonly:
+                mm_pipeline.migrate(d);mm_approval.migrate(d)
+            if a.cmd=='pipeline-status':
+                if getattr(a,'state',None) or getattr(a,'business_id',None):
+                    result=mm_pipeline.filtered_health(d, state=a.state, business_id=a.business_id)
+                else:
+                    result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-health':result=mm_pipeline.health(d)
-            elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state))
-            elif a.cmd=='pipeline-requeue':result=dict(mm_pipeline.requeue_permanent_failure(d,a.id,a.reason,a.actor))
-            elif a.cmd=='pipeline-transition':result=dict(mm_pipeline.transition(d,a.id,a.to,a.actor,a.reason))
+            elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state));d.commit()
+            elif a.cmd=='pipeline-requeue':result=dict(mm_pipeline.requeue_permanent_failure(d,a.id,a.reason,a.actor));d.commit()
+            elif a.cmd=='pipeline-transition':result=dict(mm_pipeline.transition(d,a.id,a.to,a.actor,a.reason));d.commit()
+            elif a.cmd=='prospect-select':
+                import mm_pipeline
+                result=mm_pipeline.prospect_select(d, a.state, a.limit, a.output)
             elif a.cmd=='approval-check':result=mm_approval.evaluate(d,a.id)
-            elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason)
+            elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason);d.commit()
+            # Phase 2 handlers
+            elif a.cmd=='phase2-run':
+                import mm_phase2
+                result=mm_phase2.run_phase2_for_approved(d);d.commit()
+            elif a.cmd=='email-status':
+                import mm_email_store
+                result=mm_email_store.status(d,a.id)
             elif a.cmd=='model-plan':result=mm_model_router.plan(d,a.purpose)
             elif a.cmd=='deploy-check':
                 if not a.execute:result={'status':'DRY_RUN','required_gates':list(__import__('mm_deploy').REQUIRED_GATES),'note':'Pass --execute to run gates. Deployment is local-workstation only.'}
                 else:
                     import mm_deploy
                     tests=['test_acceptance','test_email_finder','test_email_hardening','test_email_integration','test_lead_qualifier','test_outreach','test_pipeline','test_polish']
-                    result=mm_deploy.deploy(d,sys.executable,tests,a.candidate)
+                    result=mm_deploy.deploy(d,sys.executable,tests,a.candidate);d.commit()
             elif a.cmd=='pipeline-run':
                 names=getattr(a,'worker',None) or list(mm_workers.WORKERS)
                 workers=[mm_pipeline.Worker('worker-'+name,*mm_workers.WORKERS[name],
-                    lease_seconds=int(getattr(a,'lease',300))) for name in sorted(names) if name in mm_workers.WORKERS]
+                    lease_seconds=int(getattr(a,'lease',300)),
+                    dry_run=getattr(a,'dry_run',False)) for name in sorted(names) if name in mm_workers.WORKERS]
                 cycles=mm_pipeline.run_pipelineloop(d,workers,
                     sleep_seconds=float(getattr(a,'sleep',60)),
                     max_cycles=int(getattr(a,'cycles',0) or 0),
                     report_every=int(getattr(a,'report_every',10)))
+                d.commit()
                 result={'cycles':cycles,'workers':sorted(names)}
         print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd=='init':
@@ -637,7 +931,15 @@ def main(argv=None):
             elif a.cmd=='reply':record_reply(d,a.id,a.classification,a.receipt);result={'action':REPLY_ACTIONS[a.classification]}
             elif a.cmd=='suppress':d.execute('INSERT OR IGNORE INTO mm_suppression(address, reason, created_at) VALUES(?,?,?)',(a.address.strip().lower(),a.reason,now()));event(d,'suppress',None,a.address.strip().lower());result={'suppressed':True}
             elif a.cmd=='stage':change_stage(d,a.id,a.stage,a.next_action,a.due);result={'stage':a.stage}
-            elif a.cmd=='quote':result={'proposal_id':create_proposal(d,a.id,a.recipient,Path(a.body_file).read_text(),a.price_nzd*100)}
+            elif a.cmd=='quote':
+                if a.business_id:
+                    import mm_intelligence
+                    result=mm_intelligence.generate_quote_for_business(d, a.business_id)
+                    if a.output:
+                        with open(a.output, 'w', encoding='utf-8') as f:
+                            json.dump(result, f, indent=2)
+                else:
+                    result={'proposal_id':create_proposal(d,a.id,a.recipient,Path(a.body_file).read_text(),a.price_nzd*100)}
             elif a.cmd=='score':result=save_score(d,a.id,latest_evidence(d,a.id),**json.loads(Path(a.inputs).read_text()))
             elif a.cmd=='demo-qa':result=demo_qa(d,a.id,a.path)
             elif a.cmd=='model-request':result=model_request(d,a.model,a.provider,a.purpose)
@@ -650,6 +952,9 @@ def main(argv=None):
                         finish_job(d,a.key,result)
                     except Exception as ex:
                         finish_job(d,a.key,{},str(ex));d.commit();raise
+            # Commit for all write commands in this block
+            if a.cmd not in ('daily','run-day','status','money','learn','doctor','draft-review'):
+                d.commit()
     print(json.dumps(result,indent=2))
     return 2 if a.cmd=='model-request' else 0
 

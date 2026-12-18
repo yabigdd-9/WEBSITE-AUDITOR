@@ -10,7 +10,7 @@ class CheckpointTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()  # Resolve to handle macOS symlinked /var/folders
         env = patch.dict("os.environ", {"RUNNER_TEMP": str(self.root)})
         env.start()
         self.addCleanup(env.stop)

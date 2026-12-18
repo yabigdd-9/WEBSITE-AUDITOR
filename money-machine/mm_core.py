@@ -152,6 +152,107 @@ def ensure_message_columns(d):
     if 'approval_status' not in cols:
         d.execute('ALTER TABLE mm_proposals ADD COLUMN approval_status TEXT DEFAULT "DRAFT"')
 
+
+def ensure_contact_evidence_columns(d):
+    """Migrate mm_contact_evidence from legacy schema to current schema idempotently.
+
+    Legacy schema (pre-email-v2):
+      id, business_id, address_or_channel, source, contact_permission_basis,
+      permission_basis, permission_verified_by, do_not_contact, last_verified
+
+    Current schema:
+      id, business_id, recipient, source_url, checked_at, relevance,
+      permission_basis, permission_verified_by, unsubscribe_state, confidence,
+      capture_path, capture_hash, UNIQUE(business_id, recipient)
+    """
+    # Check if table exists
+    if not d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mm_contact_evidence'").fetchone():
+        return  # Table doesn't exist yet; CREATE TABLE IF NOT EXISTS in schema will handle it
+
+    cols = {row[1] for row in d.execute('PRAGMA table_info(mm_contact_evidence)')}
+
+    # If table already has 'recipient' column, assume it's the current schema
+    if 'recipient' in cols:
+        # Ensure all current columns exist (idempotent)
+        current_columns = {
+            'recipient': 'TEXT NOT NULL',
+            'source_url': 'TEXT NOT NULL',
+            'checked_at': 'TEXT NOT NULL',
+            'relevance': 'TEXT NOT NULL',
+            'permission_basis': 'TEXT NOT NULL',
+            'permission_verified_by': 'TEXT',
+            'unsubscribe_state': "TEXT NOT NULL CHECK(unsubscribe_state IN ('none_recorded','unsubscribed','unknown'))",
+            'confidence': 'REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1)',
+            'capture_path': 'TEXT NOT NULL',
+            'capture_hash': 'TEXT NOT NULL',
+        }
+        for name, sql_type in current_columns.items():
+            if name not in cols:
+                # For NOT NULL columns, we need a default or to handle existing rows
+                if 'NOT NULL' in sql_type:
+                    d.execute(f'ALTER TABLE mm_contact_evidence ADD COLUMN {name} {sql_type} DEFAULT ""')
+                else:
+                    d.execute(f'ALTER TABLE mm_contact_evidence ADD COLUMN {name} {sql_type}')
+        # Add unique constraint if not present (SQLite doesn't support ADD CONSTRAINT, so skip)
+        return
+
+    # Legacy schema detected: has 'address_or_channel' but not 'recipient'
+    # Recreate table with current schema
+    legacy_cols = {row[1] for row in d.execute('PRAGMA table_info(mm_contact_evidence)')}
+    has_legacy = 'address_or_channel' in legacy_cols
+
+    if has_legacy:
+        # Drop ALL triggers that reference mm_contact_evidence (they may be on other tables
+        # but reference mm_contact_evidence columns like c.recipient)
+        for trigger_row in d.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND sql LIKE '%mm_contact_evidence%'"):
+            trigger_name = trigger_row[0]
+            d.execute(f'DROP TRIGGER IF EXISTS {trigger_name}')
+
+        # Rename old table, create new one, migrate data
+        d.execute('ALTER TABLE mm_contact_evidence RENAME TO mm_contact_evidence_legacy')
+        # The CREATE TABLE IF NOT EXISTS in the main schema will create the new table
+        # But we need to run it now since we're in the middle of migration
+        d.execute('''
+            CREATE TABLE mm_contact_evidence(
+                id INTEGER PRIMARY KEY,
+                business_id INTEGER NOT NULL REFERENCES businesses(id),
+                recipient TEXT NOT NULL,
+                source_url TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                relevance TEXT NOT NULL,
+                permission_basis TEXT NOT NULL,
+                permission_verified_by TEXT,
+                unsubscribe_state TEXT NOT NULL CHECK(unsubscribe_state IN ('none_recorded','unsubscribed','unknown')),
+                confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1),
+                capture_path TEXT NOT NULL,
+                capture_hash TEXT NOT NULL,
+                UNIQUE(business_id, recipient)
+            )
+        ''')
+        # Migrate data from legacy table
+        # Map legacy columns to new columns with sensible defaults
+        d.execute('''
+            INSERT INTO mm_contact_evidence(
+                id, business_id, recipient, source_url, checked_at, relevance,
+                permission_basis, permission_verified_by, unsubscribe_state, confidence,
+                capture_path, capture_hash
+            )
+            SELECT
+                id, business_id,
+                COALESCE(address_or_channel, '') as recipient,
+                COALESCE(source, '') as source_url,
+                COALESCE(last_verified, datetime('now')) as checked_at,
+                COALESCE(contact_permission_basis, 'legacy') as relevance,
+                COALESCE(permission_basis, 'legacy') as permission_basis,
+                permission_verified_by,
+                'none_recorded' as unsubscribe_state,
+                0.5 as confidence,
+                '' as capture_path,
+                '' as capture_hash
+            FROM mm_contact_evidence_legacy
+        ''')
+        d.execute('DROP TABLE mm_contact_evidence_legacy')
+
 def backup(r=None):
     r=Path(r or root());folder=r/'backups'/('mm-v2-'+dt.datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')+'-'+uuid.uuid4().hex[:6]);folder.mkdir(parents=True,mode=0o700)
     items=[]
@@ -260,11 +361,15 @@ def migrate(d, backup_path):
     for item in doc['items']:
         p=Path(item.get('path',item.get('backup','')))
         if not p.is_file() or sha(p.read_bytes())!=item['sha256']:raise ValueError('Backup checksum mismatch')
-    # executescript begins its own explicit transaction; no half-applied migration.
-    sql='BEGIN IMMEDIATE;\n'+SCHEMA
-    sql+=TRIGGERS
+    # Apply schema first, then migrate legacy tables, then apply triggers.
+    # This order ensures legacy tables are upgraded before triggers reference new columns.
     try:
-        d.executescript(sql)
+        d.executescript('BEGIN IMMEDIATE;\n' + SCHEMA)
+        # Ensure schema evolution for tables that may have legacy schemas
+        ensure_business_columns(d)
+        ensure_message_columns(d)
+        ensure_contact_evidence_columns(d)
+        d.executescript(TRIGGERS)
         d.execute('INSERT OR IGNORE INTO mm_migrations VALUES(2,?,?)',(now(),str(backup_path)))
         d.commit()
     except (sqlite3.Error, ValueError, OSError):

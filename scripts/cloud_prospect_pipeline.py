@@ -114,17 +114,26 @@ def robots_allowed(url: str) -> bool:
 
 def process(
     state, rows, *, now, run_id, workspace, audit=run_review_sites, robots=robots_allowed, limit=3,
-    daily_limit=6, checkpoint_sealer=None,
-    opportunity_policy=None,
-    attempt_reserver=None,
+    daily_limit=6, checkpoint_sealer=None, opportunity_policy=None, attempt_reserver=None,
 ):
+    """
+    Process prospects with optional pre-HTTP checkpoint sealing for idempotency.
+
+    Args:
+        checkpoint_sealer: Optional callable(state) -> None that seals the checkpoint.
+            Called before each external HTTP request (robots/audit) to persist
+            the reservation. If the process crashes after sealing, the next run
+            will see the "reserved" status and treat it as a failed attempt
+            (at-most-once semantics for uncertain in-flight work).
+        opportunity_policy: Optional opportunity policy for scoring/enrichment.
+        attempt_reserver: Optional callable for database-backed attempt reservation.
+    """
     if type(limit) is not int or not 1 <= limit <= 3:
         raise ValueError("Maximum three audits per run")
     if type(daily_limit) is not int or not 0 <= daily_limit <= 6:
         raise ValueError("Maximum six audits per UTC day")
     if opportunity_policy is not None:
         from scripts.cloud_opportunities import validate_policy
-
         validate_policy(opportunity_policy)
     # Reserve enough room before any requests; never silently discard history.
     if len(state["events"]) + len(rows) * 3 + limit * 3 + 1 > MAX_EVENTS:
@@ -182,6 +191,7 @@ def process(
             p["status"] = "removed"
             p["draft"] = None
             event(state, now, run_id, identity, "suppression", "blocked", "policy_blocked")
+
     # Discovery alone never supplies audit queue entries. Link only records that
     # independently passed the tracked policy/allowlist gate above.
     from scripts.cloud_discovery import canonical_domain
@@ -203,6 +213,47 @@ def process(
             candidate["eligibility_status"] = (
                 "blocked" if p["status"] in {"suppressed", "removed"} else "reviewed_allowlist"
             )
+
+    # Handle incomplete reservations from a previous crashed run.
+    # A prospect with status "reserved" but no audit result indicates an in-flight
+    # audit that may have completed externally. We treat it as a failed attempt
+    # to guarantee at-most-once semantics for uncertain work.
+    for identity, p in state["prospects"].items():
+        if p.get("status") == "reserved" and p.get("audit") is None:
+            # This reservation was made but no audit result was recorded.
+            # Increment attempt counter and mark as retry/failed.
+            p["attempts"] = p.get("attempts", 0) + 1
+            p["status"] = "failed" if p["attempts"] >= 3 else "retry"
+            p["next_attempt"] = now + 3600 * 2 ** (p["attempts"] - 1)
+            # Record a synthetic failed attempt in history if not already present
+            reservation_audit_id = p.get("reservation_audit_id")
+            if reservation_audit_id:
+                history = state.setdefault("audit_runs", [])
+                # Check if this audit_id already exists in history
+                if not any(a.get("audit_id") == reservation_audit_id for a in history):
+                    attempt = dict(
+                        audit_id=reservation_audit_id,
+                        prospect_id=identity,
+                        domain=p["domain"],
+                        execution_timestamp=p.get("reservation_timestamp", timestamp(now)),
+                        pipeline_run_id=p.get("reservation_run_id", "unknown"),
+                        auditor_version=version("website-auditor"),
+                        status="failed",
+                        retry_count=p["attempts"] - 1,
+                        failure_category="audit_failed",
+                        canonical_run_id=None,
+                        evidence_references=[],
+                        finding_counts={},
+                        encrypted_artifact_reference=None,
+                        checks_completed=[],
+                    )
+                    history.append(attempt)
+            event(state, now, run_id, identity, "audit", p["status"], "audit_failed")
+            # Clear reservation fields
+            p.pop("reservation_audit_id", None)
+            p.pop("reservation_run_id", None)
+            p.pop("reservation_timestamp", None)
+
     history = state.setdefault("audit_runs", [])
     if len(history) + limit > MAX_EVENTS:
         raise ValueError("Archive audit history before continuing")
@@ -215,8 +266,15 @@ def process(
     budget = min(limit, max(0, daily_limit - used_today))
     used = 0
     for identity, p in state["prospects"].items():
-        if used >= budget or p["status"] not in {"queued", "retry"} or p["next_attempt"] > now:
+        if used >= budget:
+            event(state, now, run_id, identity, "budget", "blocked", "quota_exhausted")
             continue
+        if p["status"] not in {"queued", "retry"} or p["next_attempt"] > now:
+            continue
+
+        # Call attempt_reserver if provided (for database-backed operational ledger).
+        # If it returns False, the prospect is quota-blocked for this run.
+        # Must check BEFORE creating attempt to avoid counting blocked attempts.
         audit_id = hashlib.sha256(f"{identity}:{run_id}:{p['attempts'] + 1}".encode()).hexdigest()
         if attempt_reserver is not None and not attempt_reserver(
             identity, audit_id, now=now, daily_limit=daily_limit
@@ -224,7 +282,7 @@ def process(
             p["operational_status"] = "quota_blocked"
             event(state, now, run_id, identity, "budget", "blocked", "quota_exhausted")
             continue
-        p.pop("operational_status", None)
+
         used += 1
         p["attempts"] += 1
         p["last_attempt"] = timestamp(now)
@@ -239,8 +297,22 @@ def process(
             checks_completed=[],
         )
         history.append(attempt)
+
+        # PRE-HTTP RESERVATION: Mark prospect as reserved and seal checkpoint
+        # before any external HTTP request. This guarantees at-most-once semantics
+        # for uncertain in-flight work: if the process crashes after this point,
+        # the next run will see the "reserved" status and treat it as a failed attempt.
+        p["status"] = "reserved"
+        p["reservation_audit_id"] = attempt["audit_id"]
+        p["reservation_run_id"] = run_id
+        p["reservation_timestamp"] = timestamp(now)
+        event(state, now, run_id, identity, "reservation", "pending")
+        if checkpoint_sealer:
+            checkpoint_sealer(state)
+
         error = "audit_failed"
         try:
+            # robots() makes an HTTP request to fetch robots.txt
             if not robots(p["url"]):
                 error = "robots_blocked"
             else:
@@ -267,6 +339,12 @@ def process(
                     event(state, now, run_id, identity, "audit", "succeeded")
                     if p["draft"]:
                         event(state, now, run_id, identity, "draft", "pending")
+                    # Clear reservation fields on success
+                    p.pop("reservation_audit_id", None)
+                    p.pop("reservation_run_id", None)
+                    p.pop("reservation_timestamp", None)
+                    if checkpoint_sealer:
+                        checkpoint_sealer(state)
                     continue
                 error = "audit_incomplete"
         except Exception:
@@ -278,6 +356,12 @@ def process(
         attempt["status"] = "partial" if error == "audit_incomplete" else "failed"
         p["next_attempt"] = now + 3600 * 2 ** (p["attempts"] - 1)
         event(state, now, run_id, identity, "audit", p["status"], error)
+        # Clear reservation fields on failure
+        p.pop("reservation_audit_id", None)
+        p.pop("reservation_run_id", None)
+        p.pop("reservation_timestamp", None)
+        if checkpoint_sealer:
+            checkpoint_sealer(state)
     for candidate in state.get("discovery_candidates", {}).values():
         if candidate.get("prospect_id") in state["prospects"]:
             candidate["audit_status"] = state["prospects"][candidate["prospect_id"]]["status"]
@@ -342,12 +426,16 @@ def private_state_path(path: Path) -> Path:
     """Only explicit checkpoint files inside the runner/system temporary directory."""
     root = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())).resolve()
     path = Path(path).absolute()
+    # Resolve parent to handle macOS /var -> /private/var symlink
+    parent = path.parent.resolve()
+    root_parent = root.parent.resolve()
     if (
         path.suffix != ".enc"
         or ".." in path.parts
         or path.is_symlink()
         or not path.parent.is_dir()
         or not path.resolve().is_relative_to(root)
+        or not parent.is_relative_to(root_parent)
     ):
         raise ValueError("Checkpoint must be a regular .enc file inside runner temp")
     return path
@@ -395,11 +483,11 @@ def main(argv=None):
     storage = parser.add_mutually_exclusive_group(required=True)
     storage.add_argument("--state", type=Path)
     storage.add_argument("--database", type=Path, help="Private durable SQLite; never an Actions artifact")
-    storage.add_argument("--postgres", action="store_true", help="Private Postgres via server-only WA_POSTGRES_DSN")
+    storage.add_argument("--postgres", action="store_true", help="Use Postgres backend")
     parser.add_argument("--bootstrap", action="store_true")
+    parser.add_argument("--paused", action="store_true", help="Record a paused run without processing stages")
     parser.add_argument("--max-audits", type=int, default=3)
     parser.add_argument("--daily-limit", type=int, default=6)
-    parser.add_argument("--paused", action="store_true", help="Record a paused run without processing stages")
     args = parser.parse_args(argv)
     try:
         if not 1 <= args.max_audits <= 3 or not 0 <= args.daily_limit <= 6:
@@ -419,40 +507,17 @@ def main(argv=None):
             from cryptography.fernet import Fernet
 
             Fernet(key.encode())  # Validate before requests.
-        with ExitStack() as stack:
-            # Handle --paused early: record a pause event without processing stages.
-            # For database/postgres, this uses a transaction; for file-based, it updates the state file.
-            if args.paused:
-                if os.environ.get("WA_RECOVERY_RUN"):
-                    raise ValueError("Artifact recovery does not apply to a paused run")
-                if args.database:
-                    from scripts.pipeline_store import PipelineStore
-                    store = PipelineStore(args.database)
-                    with store.transaction() as state:
-                        event(
-                            state,
-                            int(datetime.now(timezone.utc).timestamp()),
-                            os.environ.get("GITHUB_RUN_ID", "local"),
-                            "0" * 64,
-                            "pause",
-                            "succeeded",
-                        )
-                elif args.postgres:
-                    from scripts.postgres_store import PostgresPipelineStore
-                    store = PostgresPipelineStore()
-                    with store.transaction() as state:
-                        event(
-                            state,
-                            int(datetime.now(timezone.utc).timestamp()),
-                            os.environ.get("GITHUB_RUN_ID", "local"),
-                            "0" * 64,
-                            "pause",
-                            "succeeded",
-                        )
-                else:
-                    if args.bootstrap and args.state.exists():
-                        raise ValueError("Refusing to replace an existing checkpoint")
-                    state = empty_state() if args.bootstrap else unseal(args.state, key)
+        # Handle --paused early: record a pause event without processing stages.
+        # For database/postgres, this uses a transaction; for file-based, it updates the state file.
+        if args.paused:
+            if os.environ.get("WA_OUTCOMES_ENCRYPTED", "").strip():
+                raise ValueError("Artifact recovery does not apply to a paused run")
+            if os.environ.get("WA_RECOVERY_RUN"):
+                raise ValueError("Artifact recovery does not apply to a paused run")
+            if args.database:
+                from scripts.pipeline_store import PipelineStore
+                store = PipelineStore(args.database)
+                with store.transaction() as state:
                     event(
                         state,
                         int(datetime.now(timezone.utc).timestamp()),
@@ -461,29 +526,58 @@ def main(argv=None):
                         "pause",
                         "succeeded",
                     )
-                    if args.state:
-                        seal(state, args.state, key)
-                summary = json.dumps({"paused": True}, sort_keys=True, indent=2)
-                print(summary)
-                return 0
+            elif args.postgres:
+                from scripts.postgres_store import PostgresPipelineStore
+                store = PostgresPipelineStore()
+                with store.transaction() as state:
+                    event(
+                        state,
+                        int(datetime.now(timezone.utc).timestamp()),
+                        os.environ.get("GITHUB_RUN_ID", "local"),
+                        "0" * 64,
+                        "pause",
+                        "succeeded",
+                    )
+            elif args.state:
+                if args.bootstrap and args.state.exists():
+                    raise ValueError("Refusing to replace an existing checkpoint")
+                state = empty_state() if args.bootstrap else unseal(args.state, key)
+                event(
+                    state,
+                    int(datetime.now(timezone.utc).timestamp()),
+                    os.environ.get("GITHUB_RUN_ID", "local"),
+                    "0" * 64,
+                    "pause",
+                    "succeeded",
+                )
+                seal(state, args.state, key)
+            summary = json.dumps({"paused": True}, sort_keys=True, indent=2)
+            print(summary)
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
+                    stream.write("## Durable draft pipeline\n\n```json\n" + summary + "\n```\n")
+            return 0
 
-            if args.database or args.postgres:
+        with ExitStack() as stack:
+            if args.database:
+                from scripts.pipeline_store import PipelineStore
+
                 if os.environ.get("WA_RECOVERY_RUN"):
-                    raise ValueError("Artifact recovery does not apply to a database")
-                if args.postgres:
-                    from scripts.postgres_store import PostgresPipelineStore
+                    raise ValueError("Artifact recovery does not apply to SQLite")
+                store = PipelineStore(args.database)
+                state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
+            elif args.postgres:
+                from scripts.postgres_store import PostgresPipelineStore
 
-                    store = PostgresPipelineStore()
-                else:
-                    from scripts.pipeline_store import PipelineStore
-
-                    store = PipelineStore(args.database)
-                # Import outcomes and process the queue in the same serialized write.
+                if os.environ.get("WA_RECOVERY_RUN"):
+                    raise ValueError("Artifact recovery does not apply to Postgres")
+                store = PostgresPipelineStore()
                 state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
             else:
                 if args.bootstrap and args.state.exists():
                     raise ValueError("Refusing to replace an existing checkpoint")
                 state = empty_state() if args.bootstrap else unseal(args.state, key)
+                store = None
             recovery = os.environ.get("WA_RECOVERY_RUN", "").strip()
             if recovery:
                 if not recovery.isdecimal() or args.bootstrap:
@@ -517,9 +611,9 @@ def main(argv=None):
 
                 attempt_reserver = None
                 if args.database or args.postgres:
+                    if os.environ.get("WA_RECOVERY_RUN"):
+                        raise ValueError("Artifact recovery does not apply to a database")
                     def attempt_reserver(prospect_id, audit_id, *, now, daily_limit):
-                        # Use the actual request-reservation day if a batch crosses
-                        # midnight; processing's explicit clock still drives scoring.
                         return store.reserve_attempt(
                             prospect_id, audit_id,
                             now=int(datetime.now(timezone.utc).timestamp()), daily_limit=daily_limit,
@@ -544,7 +638,9 @@ def main(argv=None):
             with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
                 stream.write("## Durable draft pipeline\n\n```json\n" + summary + "\n```\n")
         return 0
-    except Exception:
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
         print("Pipeline blocked; inspect configuration privately. No raw errors logged.")
         return 2
 

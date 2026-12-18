@@ -92,3 +92,95 @@ def preflight_packet(packet):
         "network_calls": 0,
         "checked_at": core.now(),
     }
+
+
+def enable_send(d, business_id, transport, confirm):
+    """Enable send transport for a business (operator-only, requires explicit confirmation)."""
+    if not confirm:
+        raise ValueError("Explicit confirmation required (--confirm)")
+    if transport not in ("gmail", "outlook", "smtp"):
+        raise ValueError("Transport must be one of: gmail, outlook, smtp")
+
+    # Verify business exists and is in READY_TO_SEND state
+    item = d.execute(
+        "SELECT state FROM pipeline_items WHERE business_id=?", (business_id,)
+    ).fetchone()
+    if not item:
+        raise ValueError(f"Business {business_id} not in pipeline")
+    if item['state'] != 'READY_TO_SEND':
+        raise ValueError(f"Business {business_id} not in READY_TO_SEND state (current: {item['state']})")
+
+    # Check for transport config table
+    d.execute("""
+        CREATE TABLE IF NOT EXISTS mm_transport_config(
+            business_id INTEGER PRIMARY KEY REFERENCES businesses(id),
+            transport TEXT NOT NULL,
+            enabled_at TEXT NOT NULL,
+            enabled_by TEXT NOT NULL,
+            confirmed INTEGER NOT NULL DEFAULT 1
+        )
+    """)
+    # Migration: add confirmed column if it doesn't exist
+    config_cols = {r[1] for r in d.execute('PRAGMA table_info(mm_transport_config)')}
+    if 'confirmed' not in config_cols:
+        d.execute("ALTER TABLE mm_transport_config ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1")
+
+    ts = core.now()
+    d.execute("""
+        INSERT INTO mm_transport_config(business_id, transport, enabled_at, enabled_by, confirmed)
+        VALUES(?,?,?,'operator',1)
+        ON CONFLICT(business_id) DO UPDATE SET transport=excluded.transport, enabled_at=excluded.enabled_at
+    """, (business_id, transport, core.now()))
+
+    return {
+        "business_id": business_id,
+        "transport": transport,
+        "enabled": True,
+        "enabled_at": core.now(),
+        "confirmation": "explicit",
+    }
+
+
+def execute_send(d, business_id):
+    """Execute send for a business (requires enabled transport and APPROVED_TO_SEND state)."""
+    # Check transport config
+    config = d.execute(
+        "SELECT * FROM mm_transport_config WHERE business_id=?", (business_id,)
+    ).fetchone()
+    if not config or dict(config).get('confirmed') != 1 or dict(config).get('enabled', 1) != 1:
+        raise ValueError("Send not enabled for this business. Run 'send-enable' first.")
+
+    # Verify pipeline state
+    item = d.execute(
+        "SELECT state FROM pipeline_items WHERE business_id=?", (business_id,)
+    ).fetchone()
+    if not item or item['state'] != 'READY_TO_SEND':
+        raise ValueError(f"Business not in sendable state (current: {item['state'] if item else 'NOT_IN_PIPELINE'})")
+
+    # Check approval gate
+    import mm_approval as appr
+    appr.migrate(d)
+    ev = appr.evaluate(d, business_id)
+    if not ev['all_passed']:
+        raise ValueError("Not all approval gates passed")
+
+    # Generate idempotency key
+    import hashlib
+    ts = core.now()
+    idempotency_key = hashlib.sha256(f"{business_id}:{ts}:send".encode()).hexdigest()[:32]
+
+    # A review is never a provider submission.
+    d.execute("""CREATE TABLE IF NOT EXISTS transport_reviews(
+        idempotency_key TEXT PRIMARY KEY, business_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL)""")
+    d.execute("INSERT OR IGNORE INTO transport_reviews VALUES(?,?,?)",
+              (idempotency_key, business_id, core.now()))
+
+    return {
+        "business_id": business_id,
+        "status": "REVIEW_ONLY",
+        "idempotency_key": idempotency_key,
+        "note": "Review recorded. Dispatch blocked.",
+        "ledger_recorded": False, "review_recorded": True,
+        "transport": "review",
+    }
