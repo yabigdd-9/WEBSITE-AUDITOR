@@ -1,11 +1,10 @@
 name: Durable Worker Schedule Health
 
 on:
-  # Check Tue/Fri cron outcomes after a six-hour grace period, and repeat
-  # on Wed/Sat to catch delayed or missed monitor runs themselves.
+  # Check all four daily windows with a six-hour delivery grace period.
   # Schedule events are best-effort on GitHub; this job only reports drift.
   schedule:
-    - cron: '15 11 * * 2,3,5,6'
+    - cron: '25 5,11,17,23 * * *'
   # Independent daily audit workflow provides an additional wake-up signal
   # if this monitor's own scheduled event is omitted by GitHub.
   workflow_run:

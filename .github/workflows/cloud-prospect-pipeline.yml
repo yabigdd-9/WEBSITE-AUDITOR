@@ -14,7 +14,7 @@ on:
       - 'config/cloud-*.json'
       - 'pyproject.toml'
   schedule:
-    - cron: '50 4 * * 2,5'
+    - cron: '50 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
       bootstrap:
@@ -173,7 +173,7 @@ jobs:
         with:
           name: pipeline-state
           path: ${{ runner.temp }}/pipeline-state.enc
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error
       - name: Preserve encrypted paired Postgres recovery archive
         if: env.WA_PIPELINE_STORAGE == 'postgres'
@@ -181,5 +181,5 @@ jobs:
         with:
           name: pipeline-postgres-backup
           path: ${{ runner.temp }}/pipeline-postgres-backup.enc
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error

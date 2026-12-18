@@ -10,14 +10,13 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 WORKFLOW = "cloud-prospect-pipeline.yml"
-CRON_WEEKDAYS = frozenset({1, 4})  # Tuesday and Friday, UTC (Python weekday)
-CRON_TIME_UTC = time(4, 50)
+INTERVAL = timedelta(hours=6)
 GRACE = timedelta(hours=6)
 REPO_PATTERN = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+\Z")
 
@@ -27,17 +26,9 @@ def latest_expected_slot(now: datetime) -> datetime:
     if now.tzinfo is None:
         raise ValueError("UTC-aware clock required")
     now = now.astimezone(timezone.utc)
-    eligible = []
-    for days_ago in range(8):
-        date = (now - timedelta(days=days_ago)).date()
-        if date.weekday() not in CRON_WEEKDAYS:
-            continue
-        candidate = datetime.combine(date, CRON_TIME_UTC, tzinfo=timezone.utc)
-        if candidate + GRACE <= now:
-            eligible.append(candidate)
-    if not eligible:
-        raise ValueError("No prior scheduled slot found")
-    return max(eligible)
+    cutoff = now - GRACE
+    anchor = cutoff.replace(hour=4, minute=50, second=0, microsecond=0)
+    return anchor + ((cutoff - anchor) // INTERVAL) * INTERVAL
 
 
 def utc_timestamp(value: str | None) -> datetime:
@@ -71,6 +62,10 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
     ]
     if not runs:
         raise RuntimeError(f"No scheduled worker run after {due.isoformat()}")
+    # A fresh run still in progress must not hide the prior completed window.
+    runs = [r for r in runs if created_utc(r) < due + INTERVAL or r.get("status") == "completed"]
+    if not runs:
+        raise RuntimeError("No scheduled worker completed the due window")
     newest = max(runs, key=lambda run: (created_utc(run), int(run.get("id", 0))))
     if newest.get("status") != "completed" or newest.get("conclusion") != "success":
         raise RuntimeError("Latest scheduled workflow did not complete successfully")
@@ -91,15 +86,17 @@ def verify_health(now: datetime, fetch_json, repo: str) -> dict:
     ]
     if len(checkpoint) != 1:
         raise RuntimeError("Scheduled worker did not retain one nonempty encrypted checkpoint")
-    next_slot = min(
-        due + timedelta(days=offset)
-        for offset in range(1, 8)
-        if (due.weekday() + offset) % 7 in CRON_WEEKDAYS
-    )
+    next_slot = due + INTERVAL
     required_until = next_slot + GRACE
     expires = utc_timestamp(checkpoint[0].get("expires_at"))
     if expires <= required_until:
         raise RuntimeError("Encrypted checkpoint expires before the next schedule grace window closes")
+    backups = [a for a in artifacts if a.get("name") == "pipeline-postgres-backup"]
+    if (len(backups) != 1 or backups[0].get("expired") is not False
+            or type(backups[0].get("size_in_bytes")) is not int
+            or backups[0]["size_in_bytes"] <= 0
+            or utc_timestamp(backups[0].get("expires_at")) <= required_until):
+        raise RuntimeError("Missing or short-lived PostgreSQL backup")
     return {
         "due_utc": due.isoformat(),
         "run_id": run_id,
