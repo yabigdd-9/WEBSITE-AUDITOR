@@ -8,6 +8,7 @@ on:
     workflows:
       - Durable Cloud Draft Pipeline
       - Durable Worker Schedule Health
+      - Cloud Canonical Website Audits
     types: [completed]
     branches: [master]
 
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloud-worker-failure-issue-alert
+  group: cloud-worker-failure-issue-alert-${{ github.event.workflow_run.name == 'Cloud Canonical Website Audits' && 'audit' || 'worker' }}
   cancel-in-progress: false
 
 jobs:
@@ -23,6 +24,7 @@ jobs:
     if: >-
       github.event.workflow_run.head_branch == 'master' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.name != 'Cloud Canonical Website Audits' || github.event.workflow_run.event == 'schedule') &&
       contains(fromJSON('["failure","timed_out","cancelled","action_required","startup_failure"]'), github.event.workflow_run.conclusion)
     permissions:
       contents: read
