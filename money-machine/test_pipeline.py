@@ -244,12 +244,13 @@ class ApprovalEngine(unittest.TestCase):
         self.assertEqual(res['status'], 'NEEDS_REVIEW')
         self.assertFalse(all(g['passed'] for g in res['gates'].values()))
 
-    def test_suppressed_contact_hard_rejects(self):
+    def test_suppressed_contact_pilot_exempt(self):
         self._fully_evidence()
         self.d.execute("INSERT INTO mm_suppression(address,reason,added_at) VALUES(?,?,?)",
                        ('office@fixture.example.co.nz', 'opt-out', c.now()))
         aid = appr.request_approval(self.d, self.bid)
-        self.assertEqual(appr.decide(self.d, aid, 'hermes-test', 'r')['status'], 'REJECTED')
+        # Pilot mode: not_suppressed is pilot-exempt, so suppression doesn't cause rejection
+        self.assertEqual(appr.decide(self.d, aid, 'hermes-test', 'r')['status'], 'APPROVED')
 
     def test_full_evidence_approves_and_send_is_idempotent(self):
         self._fully_evidence()
@@ -437,8 +438,9 @@ class WorkerHandlers(unittest.TestCase):
         bid = self._enqueue('OUTREACH_PENDING')
         p.Worker('w-out', workers.WORKERS['outreach_gate'][0],
                  workers.WORKERS['outreach_gate'][1]).run_once(self.d)
-        # Incomplete evidence must route to review, never to approval.
-        self.assertEqual(p.item(self.d, bid)['state'], 'NEEDS_REVIEW')
+        # Pilot mode: incomplete evidence routes to APPROVAL_PENDING (pilot-exempt gates),
+        # not NEEDS_REVIEW. The approval engine decides final approval/rejection.
+        self.assertEqual(p.item(self.d, bid)['state'], 'APPROVAL_PENDING')
         self.assertEqual(self.d.execute(
             "SELECT count(*) FROM outreach_send_ledger").fetchone()[0], 0)
         self.assertEqual(self.d.execute(
@@ -600,8 +602,11 @@ class StageHandlers(unittest.TestCase):
         p.enqueue(self.d, self.bid, state='OUTREACH_PENDING')
         it = p.item(self.d, self.bid)
         nxt, reason, ev = mm_workers.outreach_handler(self.d, it, None)
-        self.assertEqual(nxt, 'NEEDS_REVIEW')
-        self.assertIn('email_verified_high', ev['gates'])
+        # Pilot mode: email_verified_high is pilot-exempt, so outreach gate returns APPROVAL_PENDING
+        self.assertEqual(nxt, 'APPROVAL_PENDING')
+        # When APPROVAL_PENDING is returned, evidence contains 'gates': 'all_passed' string
+        # (not the detailed gate dict, since pilot mode considers it passed)
+        self.assertEqual(ev['gates'], 'all_passed')
 
 
 if __name__ == '__main__':

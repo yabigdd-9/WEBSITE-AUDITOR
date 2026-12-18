@@ -78,9 +78,9 @@ def validate(item, now):
         if (
             type(item.get("amount_minor")) is not int
             or not 0 < item["amount_minor"] <= 100_000_000
-            or item.get("currency") != "NZD"
+            or item.get("currency") not in ("NZD", "AUD")
         ):
-            raise ValueError("Positive bounded NZD minor units required")
+            raise ValueError("Positive bounded NZD or AUD minor units required")
     elif "amount_minor" in item or "currency" in item:
         raise ValueError("Money only belongs on verified payment/cost records")
     return {**item, "timestamp_utc": date.astimezone(timezone.utc).isoformat()}
@@ -137,6 +137,9 @@ def _check_sequence(item, prior):
             raise ValueError("Payment must reference an issued invoice")
         if _require(prior, "invoice", "voided", record):
             raise ValueError("Cannot confirm payment for voided invoice")
+        if any(x["action"] == "payment" and x["record_id"] == record
+               and x["currency"] != item["currency"] for x in prior):
+            raise ValueError("Invoice currency mismatch")
         if status == "refunded":
             paid = sum(
                 x["amount_minor"] * (1 if x["status"] == "confirmed" else -1)
@@ -220,13 +223,19 @@ def outcome_metrics(state):
     def count(action, status):
         return sum(x["action"] == action and x["status"] == status for x in events)
 
-    paid = sum(
-        x["amount_minor"] * (1 if x["status"] == "confirmed" else -1)
-        for x in events
-        if x["action"] == "payment"
-    )
-    costs = sum(x["amount_minor"] for x in events if x["action"] == "cost")
+    totals = {}
+    for currency in ("NZD", "AUD"):
+        rows = [x for x in events if x.get("currency") == currency]
+        receipts = sum(x["amount_minor"] * (1 if x["status"] == "confirmed" else -1)
+                       for x in rows if x["action"] == "payment")
+        expenses = sum(x["amount_minor"] for x in rows if x["action"] == "cost")
+        totals[currency] = dict(net_receipts_minor=receipts, expenses_minor=expenses,
+                                cash_balance_change_minor=receipts - expenses)
+    # Preserve legacy NZD fields without mixing currencies.
+    paid = totals["NZD"]["net_receipts_minor"]
+    costs = totals["NZD"]["expenses_minor"]
     return {
+        "by_currency": totals,
         "contacts_sent": count("send", "provider_accepted"),
         "provider_accepted": count("send", "provider_accepted"),
         "delivered": count("send", "delivered"),

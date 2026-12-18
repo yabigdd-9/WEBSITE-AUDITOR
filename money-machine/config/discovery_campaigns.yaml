@@ -1,0 +1,487 @@
+# Discovery campaign configuration for NZ businesses
+# Used by ./mm discover-campaign to find verified emails
+# Target: 750+ prospects across multiple regions and industries
+
+campaigns:
+  # --- CANTERBURY REGION ---
+  canterbury_plumbing:
+    campaign_id: "canterbury_plumbing"
+    name: "Canterbury Plumbing & Gas"
+    description: "Plumbing, gas fitting, and drainage services in Canterbury region"
+    region: "Canterbury"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber christchurch"
+      - "plumbing christchurch"
+      - "gas fitter christchurch"
+      - "drainage christchurch"
+      - "hot water cylinder christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 6 * * 1"
+
+  canterbury_electrical:
+    campaign_id: "canterbury_electrical"
+    name: "Canterbury Electrical"
+    description: "Electrical services and contractors in Canterbury region"
+    region: "Canterbury"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician christchurch"
+      - "electrical services christchurch"
+      - "electrical contractor christchurch"
+      - "sparkie christchurch"
+      - "electrical maintenance christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 6 * * 2"
+
+  canterbury_building:
+    campaign_id: "canterbury_building"
+    name: "Canterbury Building & Construction"
+    description: "Building, construction, and renovation services in Canterbury region"
+    region: "Canterbury"
+    query_template: "builder {region}"
+    queries:
+      - "builder christchurch"
+      - "construction christchurch"
+      - "renovation christchurch"
+      - "home builder christchurch"
+      - "commercial builder christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 6 * * 3"
+
+  canterbury_hvac:
+    campaign_id: "canterbury_hvac"
+    name: "Canterbury HVAC & Refrigeration"
+    description: "Heating, ventilation, air conditioning, and refrigeration services"
+    region: "Canterbury"
+    query_template: "hvac {region}"
+    queries:
+      - "heat pump christchurch"
+      - "air conditioning christchurch"
+      - "hvac christchurch"
+      - "refrigeration christchurch"
+      - "ventilation christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 6 * * 4"
+
+  canterbury_roofing:
+    campaign_id: "canterbury_roofing"
+    name: "Canterbury Roofing & Spouting"
+    description: "Roofing, spouting, and guttering services"
+    region: "Canterbury"
+    query_template: "roofing {region}"
+    queries:
+      - "roofing christchurch"
+      - "roofer christchurch"
+      - "spouting christchurch"
+      - "guttering christchurch"
+      - "roof repair christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 7 * * 1"
+
+  canterbury_painting:
+    campaign_id: "canterbury_painting"
+    name: "Canterbury Painting & Decorating"
+    description: "Interior and exterior painting services"
+    region: "Canterbury"
+    query_template: "painter {region}"
+    queries:
+      - "painter christchurch"
+      - "painting christchurch"
+      - "house painter christchurch"
+      - "commercial painting christchurch"
+      - "decorator christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 7 * * 2"
+
+  canterbury_landscaping:
+    campaign_id: "canterbury_landscaping"
+    name: "Canterbury Landscaping & Earthworks"
+    description: "Landscaping, earthworks, and outdoor construction"
+    region: "Canterbury"
+    query_template: "landscaping {region}"
+    queries:
+      - "landscaping christchurch"
+      - "landscape gardener christchurch"
+      - "earthworks christchurch"
+      - "retaining walls christchurch"
+      - "paving christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 7 * * 3"
+
+  canterbury_flooring:
+    campaign_id: "canterbury_flooring"
+    name: "Canterbury Flooring & Tiling"
+    description: "Flooring, tiling, and carpet installation"
+    region: "Canterbury"
+    query_template: "flooring {region}"
+    queries:
+      - "flooring christchurch"
+      - "tiling christchurch"
+      - "carpet christchurch"
+      - "vinyl flooring christchurch"
+      - "timber flooring christchurch"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 7 * * 4"
+
+  # --- AUCKLAND REGION ---
+  auckland_plumbing:
+    campaign_id: "auckland_plumbing"
+    name: "Auckland Plumbing & Gas"
+    description: "Plumbing, gas fitting, and drainage services in Auckland region"
+    region: "Auckland"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber auckland"
+      - "plumbing auckland"
+      - "gas fitter auckland"
+      - "drainage auckland"
+      - "blocked drain auckland"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 8 * * 1"
+
+  auckland_electrical:
+    campaign_id: "auckland_electrical"
+    name: "Auckland Electrical"
+    description: "Electrical services and contractors in Auckland region"
+    region: "Auckland"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician auckland"
+      - "electrical services auckland"
+      - "electrical contractor auckland"
+      - "sparkie auckland"
+      - "electrical maintenance auckland"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 8 * * 2"
+
+  auckland_building:
+    campaign_id: "auckland_building"
+    name: "Auckland Building & Construction"
+    description: "Building, construction, and renovation services in Auckland region"
+    region: "Auckland"
+    query_template: "builder {region}"
+    queries:
+      - "builder auckland"
+      - "construction auckland"
+      - "renovation auckland"
+      - "home builder auckland"
+      - "commercial builder auckland"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 8 * * 3"
+
+  auckland_hvac:
+    campaign_id: "auckland_hvac"
+    name: "Auckland HVAC & Refrigeration"
+    description: "Heating, ventilation, air conditioning, and refrigeration services in Auckland"
+    region: "Auckland"
+    query_template: "hvac {region}"
+    queries:
+      - "heat pump auckland"
+      - "air conditioning auckland"
+      - "hvac auckland"
+      - "refrigeration auckland"
+      - "ventilation auckland"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 8 * * 4"
+
+  auckland_roofing:
+    campaign_id: "auckland_roofing"
+    name: "Auckland Roofing & Spouting"
+    description: "Roofing, spouting, and guttering services in Auckland"
+    region: "Auckland"
+    query_template: "roofing {region}"
+    queries:
+      - "roofing auckland"
+      - "roofer auckland"
+      - "spouting auckland"
+      - "guttering auckland"
+      - "roof repair auckland"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 9 * * 1"
+
+  # --- WELLINGTON REGION ---
+  wellington_plumbing:
+    campaign_id: "wellington_plumbing"
+    name: "Wellington Plumbing & Gas"
+    description: "Plumbing, gas fitting, and drainage services in Wellington region"
+    region: "Wellington"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber wellington"
+      - "plumbing wellington"
+      - "gas fitter wellington"
+      - "drainage wellington"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 9 * * 2"
+
+  wellington_electrical:
+    campaign_id: "wellington_electrical"
+    name: "Wellington Electrical"
+    description: "Electrical services and contractors in Wellington region"
+    region: "Wellington"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician wellington"
+      - "electrical services wellington"
+      - "electrical contractor wellington"
+      - "sparkie wellington"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 9 * * 3"
+
+  wellington_building:
+    campaign_id: "wellington_building"
+    name: "Wellington Building & Construction"
+    description: "Building, construction, and renovation services in Wellington region"
+    region: "Wellington"
+    query_template: "builder {region}"
+    queries:
+      - "builder wellington"
+      - "construction wellington"
+      - "renovation wellington"
+      - "home builder wellington"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 9 * * 4"
+
+  # --- WAIAKTO REGION ---
+  waikato_plumbing:
+    campaign_id: "waikato_plumbing"
+    name: "Waikato Plumbing & Gas"
+    description: "Plumbing services in Waikato region"
+    region: "Waikato"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber hamilton"
+      - "plumbing waikato"
+      - "gas fitter hamilton"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 10 * * 1"
+
+  waikato_electrical:
+    campaign_id: "waikato_electrical"
+    name: "Waikato Electrical"
+    description: "Electrical services in Waikato region"
+    region: "Waikato"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician hamilton"
+      - "electrical services waikato"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 10 * * 2"
+
+  waikato_building:
+    campaign_id: "waikato_building"
+    name: "Waikato Building & Construction"
+    description: "Building services in Waikato region"
+    region: "Waikato"
+    query_template: "builder {region}"
+    queries:
+      - "builder hamilton"
+      - "construction waikato"
+      - "renovation hamilton"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 10 * * 3"
+
+  # --- BAY OF PLENTY REGION ---
+  bop_plumbing:
+    campaign_id: "bop_plumbing"
+    name: "Bay of Plenty Plumbing & Gas"
+    description: "Plumbing services in Bay of Plenty region"
+    region: "Bay of Plenty"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber tauranga"
+      - "plumbing bay of plenty"
+      - "gas fitter tauranga"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 10 * * 4"
+
+  bop_electrical:
+    campaign_id: "bop_electrical"
+    name: "Bay of Plenty Electrical"
+    description: "Electrical services in Bay of Plenty region"
+    region: "Bay of Plenty"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician tauranga"
+      - "electrical services bay of plenty"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 11 * * 1"
+
+  bop_building:
+    campaign_id: "bop_building"
+    name: "Bay of Plenty Building & Construction"
+    description: "Building services in Bay of Plenty region"
+    region: "Bay of Plenty"
+    query_template: "builder {region}"
+    queries:
+      - "builder tauranga"
+      - "construction bay of plenty"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 11 * * 2"
+
+  # --- OTAGO REGION ---
+  otago_plumbing:
+    campaign_id: "otago_plumbing"
+    name: "Otago Plumbing & Gas"
+    description: "Plumbing services in Otago region"
+    region: "Otago"
+    query_template: "plumber {region}"
+    queries:
+      - "plumber dunedin"
+      - "plumbing otago"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 11 * * 3"
+
+  otago_electrical:
+    campaign_id: "otago_electrical"
+    name: "Otago Electrical"
+    description: "Electrical services in Otago region"
+    region: "Otago"
+    query_template: "electrician {region}"
+    queries:
+      - "electrician dunedin"
+      - "electrical services otago"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 11 * * 4"
+
+  otago_building:
+    campaign_id: "otago_building"
+    name: "Otago Building & Construction"
+    description: "Building services in Otago region"
+    region: "Otago"
+    query_template: "builder {region}"
+    queries:
+      - "builder dunedin"
+      - "construction otago"
+    sources:
+      - "searxng-local"
+    max_results_per_query: 30
+    enabled: true
+    schedule_cron: "0 12 * * 1"
+
+# Email Finder V2 settings
+email_finder:
+  # Only first-party observed emails (from website contact pages)
+  allowed_sources:
+    - "website_contact_page"
+    - "website_footer"
+    - "website_about_page"
+    - "website_privacy_policy"
+  
+  # Verification requirements for VERIFIED_HIGH
+  verification:
+    syntax_check: true
+    mx_check: true
+    smtp_check: false  # Set true only with explicit consent
+    catch_all_detection: true
+    disposable_detection: true
+    business_domain_match: true
+    first_party_observed_required: true
+  
+  # Confidence thresholds
+  confidence_thresholds:
+    VERIFIED_HIGH: 90
+    VERIFIED_MEDIUM: 70
+    CANDIDATE: 50
+  
+  # Disposable email list (auto-refreshed via TLS-verified checksum)
+  disposable_list:
+    auto_refresh: true
+    refresh_interval_days: 7
+    source_url: "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/master/disposable_email_blocklist.conf"
+
+# Consent requirements
+consent:
+  # Human must record permission basis for each contact
+  required_fields:
+    - permission_basis
+    - permission_verified_by
+    - verification_method
+  # Valid permission bases (per UEMA)
+  valid_bases:
+    - "published_business_email"
+    - "direct_consent_given"
+    - "existing_business_relationship"
+    - "legitimate_interest_assessed"
+
+# Suppression settings
+suppression:
+  auto_suppress_on:
+    - "bounce_hard"
+    - "spam_complaint"
+    - "unsubscribe"
+    - "manual_suppress"
+  global_suppression_list: true

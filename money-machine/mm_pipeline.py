@@ -201,6 +201,14 @@ def migrate(d):
     for migration in migrations:
         d.execute(migration)
 
+    # Ensure default circuit breaker services exist
+    for svc in ('searxng', 'pagespeed', 'lighthouse'):
+        d.execute(
+            "INSERT OR IGNORE INTO circuit_breakers(service, state, failure_threshold, cooldown_seconds) "
+            "VALUES(?, 'closed', 5, 300)",
+            (svc,)
+        )
+
     cols = {r[1] for r in d.execute('PRAGMA table_info(pipeline_events)')}
     if cols and 'to_state' not in cols:  # legacy shape from an earlier build
         d.execute('ALTER TABLE pipeline_events RENAME TO pipeline_events_legacy')
@@ -600,12 +608,71 @@ def health(d):
             'circuit_breakers': breakers, 'rate_buckets': buckets,
             'metrics': metrics, 'active_leases': leased}
 
+
+def filtered_health(d, state=None, business_id=None):
+    """Health with optional filtering by pipeline state or business_id."""
+    migrate(d)
+    at = dt.datetime.now(dt.timezone.utc)
+    query = "SELECT pi.*, b.name, b.public_website, b.region FROM pipeline_items pi JOIN businesses b ON pi.business_id = b.id"
+    params = []
+    where = []
+    if state:
+        where.append("pi.state = ?")
+        params.append(state)
+    if business_id:
+        where.append("pi.business_id = ?")
+        params.append(business_id)
+    if where:
+        query += " WHERE " + " AND ".join(where)
+    items = [dict(r) for r in d.execute(query, tuple(params)).fetchall()]
+    breakers = {r['service']: r['state'] for r in d.execute("SELECT * FROM circuit_breakers")}
+    return {'at': now(), 'items': items, 'circuit_breakers': breakers, 'filter': {'state': state, 'business_id': business_id}}
+
 def item(d, business_id):
     r = d.execute("SELECT * FROM pipeline_items WHERE business_id=?",
                   (business_id,)).fetchone()
     if not r:
         raise ValueError('No pipeline item for business ' + str(business_id))
     return r
+
+
+def prospect_select(d, state='DEMO_READY', limit=3, output=None):
+    """Select prospects for pilot cycle based on pipeline state."""
+    import json
+    if state not in STATES:
+        raise ValueError('Unknown pipeline state: ' + state)
+    rows = d.execute(
+        "SELECT pi.*, b.name, b.public_website, b.region FROM pipeline_items pi "
+        "JOIN businesses b ON pi.business_id = b.id "
+        "WHERE pi.state = ? ORDER BY pi.updated_at ASC LIMIT ?",
+        (state, limit)
+    ).fetchall()
+
+    selected = []
+    for r in rows:
+        payload = json.loads(r['payload'] or '{}')
+        selected.append({
+            'business_id': r['business_id'],
+            'name': r['name'],
+            'public_website': r['public_website'],
+            'region': r['region'],
+            'state': r['state'],
+            'tier': payload.get('tier', 'UNKNOWN'),
+            'commercial_score': payload.get('commercial_score', 0),
+            'technical_score': payload.get('technical_score', 0),
+            'defect_count': payload.get('defect_count', 0),
+            'campaign_id': payload.get('campaign_id'),
+        })
+
+    result = {'state': state, 'selected': selected, 'count': len(selected)}
+
+    if output:
+        import json
+        with open(output, 'w', encoding='utf-8') as f:
+            json.dump(result, f, indent=2)
+        result['output_file'] = output
+
+    return result
 
 
 def _record(d, bid, frm, to, actor, reason, evidence):
@@ -627,8 +694,18 @@ def transition(d, business_id, to_state, actor, reason, evidence=None):
         raise ValueError('Terminal state %s has no outgoing transitions' % frm)
     if to_state not in TRANSITIONS.get(frm, ()):  # fail closed on illegal edge
         raise ValueError('Illegal transition %s -> %s' % (frm, to_state))
-    d.execute("UPDATE pipeline_items SET state=?,last_error=NULL,updated_at=? "
-              "WHERE business_id=?", (to_state, now(), business_id))
+    # Merge evidence into payload
+    if evidence:
+        try:
+            payload = json.loads(r['payload'] or '{}')
+        except (TypeError, ValueError):
+            payload = {}
+        payload.update(evidence)
+        d.execute("UPDATE pipeline_items SET state=?,payload=?,last_error=NULL,updated_at=? "
+                  "WHERE business_id=?", (to_state, json.dumps(payload), now(), business_id))
+    else:
+        d.execute("UPDATE pipeline_items SET state=?,last_error=NULL,updated_at=? "
+                  "WHERE business_id=?", (to_state, now(), business_id))
     _record(d, business_id, frm, to_state, actor, reason, evidence)
     return item(d, business_id)
 
@@ -647,7 +724,7 @@ class Worker:
 
     def __init__(self, worker_id, states, handler, services=(),
                  lease_seconds=300, rate_bucket=None, rate_cap=None,
-                 rate_window=86400):
+                 rate_window=86400, dry_run=False):
         self.worker_id = worker_id
         self.states = tuple(states)
         self.kind = ','.join(self.states)
@@ -657,6 +734,7 @@ class Worker:
         self.rate_bucket = rate_bucket
         self.rate_cap = rate_cap
         self.rate_window = rate_window
+        self.dry_run = dry_run
 
     def run_once(self, d, limit=1):
         """Claim and process up to `limit` items. Bounded: always returns."""
@@ -691,12 +769,13 @@ class Worker:
                     raise classify_unexpected(ex)
                 for svc in self.services:
                     breaker_success(d, svc)
-                try:
-                    complete(d, bid, self.worker_id, nxt, reason, evidence)
-                except Exception as ex:
-                    # A bad handler target must never crash the worker loop:
-                    # record it as a bounded retryable failure instead.
-                    raise classify_unexpected(ex, 'completion rejected: ')
+                if not self.dry_run:
+                    try:
+                        complete(d, bid, self.worker_id, nxt, reason, evidence)
+                    except Exception as ex:
+                        # A bad handler target must never crash the worker loop:
+                        # record it as a bounded retryable failure instead.
+                        raise classify_unexpected(ex, 'completion rejected: ')
                 processed += 1
             except BlockedCost as ex:
                 for svc in self.services:
