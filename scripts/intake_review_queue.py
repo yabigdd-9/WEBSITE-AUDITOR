@@ -52,21 +52,26 @@ def main():
 
     root = Path(os.environ["RUNNER_TEMP"])
     source = root / "pending-review.json"
+    stage = "reading staged packet"
     try:
         packet = json.loads(source.read_text(encoding="utf-8"))
         now = datetime.now(timezone.utc)
+        stage = "opening verified database transaction"
         with PostgresPipelineStore().transaction() as state:
+            stage = "checking review eligibility"
             counts = shortlist(state, packet, now)
             if len(json.dumps(state).encode()) > MAX_STATE_BYTES - 100_000:
                 raise ValueError("Insufficient checkpoint headroom")
             rows = sorted(state["pending_search_review"].values(), key=lambda row: row["first_seen"])
+            stage = "encrypting review packet"
             write_encrypted({"created_at": now.isoformat(), "candidates": rows},
                             os.environ["MM_REPORT_PUBLIC_KEY_B64"], root / "review-queue.enc")
+            stage = "committing database transaction"
         print(json.dumps(dict(counts, pending=len(rows)), sort_keys=True))
         if counts["overflow"]:
             print("::warning::Review queue full. Excess candidates remain in the daily packet.")
     except Exception:
-        raise SystemExit("Review queue update failed. Check private storage and daily packet.") from None
+        raise SystemExit(f"Review queue update failed while {stage}") from None
     finally:
         source.unlink(missing_ok=True)
 
