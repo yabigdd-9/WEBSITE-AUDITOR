@@ -1,0 +1,41 @@
+"""Collect a bounded review packet. No queue writes or outbound contact."""
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.cloud_discovery import canonical_domain, existing_adapter
+from scripts.report_vault import write_encrypted
+
+TRADES = ("plumber", "electrician", "builder")
+LOCATIONS = ("christchurch", "timaru", "rangiora", "ashburton", "rolleston")
+
+
+def collect(search, now):
+    location = LOCATIONS[now.toordinal() % len(LOCATIONS)]
+    unique = {}
+    for trade in TRADES:
+        query = f"{trade} {location}"
+        for row in search(query, "Canterbury", limit=25):
+            host = canonical_domain(row["public_website"])
+            if host.endswith(".co.nz"):
+                unique.setdefault(host, {
+                    "domain": host, "source_url": row["public_website"],
+                    "query": query, "source_lane": "searxng",
+                    "status": "pending_policy_review", "audit_authorized": False,
+                })
+    if not unique:
+        raise RuntimeError("No candidate domains returned by hosted search")
+    return {"created_at": now.isoformat(), "candidates": list(unique.values())[:50]}
+
+
+def main():
+    key = os.environ["MM_REPORT_PUBLIC_KEY_B64"]
+    if not key:
+        raise RuntimeError("Missing report encryption configuration")
+    document = collect(existing_adapter().searxng_candidates, datetime.now(timezone.utc))
+    write_encrypted(document, key, Path(os.environ["RUNNER_TEMP"]) / "intake.enc")
+    print(f"Encrypted {len(document['candidates'])} candidates for review. Zero sends.")
+
+
+if __name__ == "__main__":
+    main()
