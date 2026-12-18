@@ -132,5 +132,15 @@ class TestReviewOnlyScope(unittest.TestCase):
 
 
 
+class AuditRetryTests(unittest.TestCase):
+    def test_retry_selection(self):
+        from scripts.cloud_review_only_opportunities import retry_sites
+        sites = ["one", "two", "three"]
+        self.assertEqual(retry_sites(sites, "[0,2]"), ["one", "three"])
+        for invalid in ("[]", "[0,0]", "[-1]", "[3]", "[true]", '["url"]', "null"):
+            with self.assertRaises(ValueError):
+                retry_sites(sites, invalid)
+
+
 if __name__ == "__main__":
     unittest.main()
