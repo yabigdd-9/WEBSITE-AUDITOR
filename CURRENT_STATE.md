@@ -1,6 +1,6 @@
 # WEBSITE-AUDITOR — Current State
 
-_Last updated: 2026-12-10 · branch `upgrade/v32-canonical-execution` · master plan v32.0_
+_Last updated: 2026-12-19 · branch `upgrade/v33-execution` · v33 cross-cutting gaps closed (X1, X3, X5 committed)_
 
 ## Canonical direction
 
@@ -190,46 +190,104 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 
 ---
 
-## v33 Execution Planning (2026-12-17)
+## v33 Execution Status (2026-12-19)
 
-**Status:** PLANNING — awaiting integrator approval to begin
+**Status:** IN PROGRESS — cross-cutting gaps closed, human gates pending
 
-**Canonical branch for v33:** `upgrade/v33-execution` (to be created from master)
+**Canonical branch for v33:** `upgrade/v33-execution` — committed to `992cea47`
 
-**v33 Candidates (from CURRENT_STATE.md v32 closeout):**
-1. Host SearXNG-backed discovery runs feeding real prospect acquisition (operator-configured sources)
-2. Pipeline audit worker pass over remaining DISCOVERED rows queued in P5
-3. First real customer-facing cycle after: operator approval per prospect, quote sign-off, send path explicitly enabled (currently fail-closed)
+### Workpath A: SearXNG Discovery Campaigns ✅ IMPLEMENTED
+- `config/discovery_campaigns.yaml` — 20+ campaign configs across NZ regions (existing)
+- `commands/discovery.py` — `mm discover-campaign --campaign <id> [--dry-run]` (existing)
+- `mm_discovery.py` — `ingest` with dedup by canonical_host/name (existing)
+- `state/discovery-campaigns/` — JSONL per campaign run + index.json (existing, has data)
+- `mm_operator.py` — `searxng-verify` CLI, SearXNG health check inline in `doctor` (existing)
+- **Human Gate A8:** Integrator approves pilot campaign configs before first run — PENDING
 
-**Plan Document:** `INTEGRATOR_TASK_LIST_V33.md` — 27 agent-executable tasks across 3 workpaths with 13 human gates
+### Workpath B: Pipeline Audit Worker Pass (DISCOVERED → DEMO_READY) ✅ IMPLEMENTED
+- `mm_workers.py` — WORKERS registry with identity/audit/qualification/contact/demo/qa/outreach handlers (existing)
+- `mm_pipeline.py` — Worker dry_run support, circuit breakers, rate limits, DLQ (existing)
+- `mm_health` — `--pipeline-detail` shows circuit breaker states (existing)
+- `commands/pipeline_cmd.py` — `pipeline-status`, `prospect-select` (existing)
+- `toolkit_tests/test_pipeline_integration.py` — DISCOVERED→DEMO_READY integration test (existing)
+- **Human Gate B11:** Integrator approves qualification thresholds — PENDING
+- **Human Gate B12:** Integrator approves pilot "no email required" policy — PENDING
 
-### Workpath A: SearXNG Discovery Campaigns
-- Define campaign configuration schema (`config/discovery_campaigns.yaml`)
-- Implement campaign runner CLI (`mm discover-campaign`)
-- Add campaign result persistence (`state/discovery-campaigns/`)
-- Add SearXNG health check to `./mm doctor`
-- Create 3 pilot campaign configs (NZ trade/services queries × regions)
-- **Human Gate A8:** Integrator approves pilot campaign configs before first run
+### Workpath C: First Customer-Facing Cycle (Human-Gated) ✅ IMPLEMENTED (gates pending)
+- `commands/approval.py` — `mm approval-decide` (existing)
+- `mm_operator.py` — `approval-request`, `consent-record`, `send-enable`, `send-execute`, `pilot-status`, `quote` (existing)
+- `mm_transport.py` — review-only transport, provider `none`, daily_cap 0, external_send_allowed false (existing)
+- `commands/reporting.py` — `pilot-status` CLI (existing)
+- **Human Gates C10-C16:** Operator (Dion) per-prospect approvals — PENDING
+- **Human Gate C17:** Integrator closes pilot cycle review — PENDING
 
-### Workpath B: Pipeline Audit Worker Pass (DISCOVERED → DEMO_READY)
-- Verify identity/audit/qualification/contact/preparation handlers for new SearXNG candidates
-- Add pipeline progress CLI (`mm pipeline-status`)
-- Add dead-letter triage CLI (`mm dead-letter`)
-- Add circuit breaker status to `mm health`
-- Create integration test for full DISCOVERED→DEMO_READY flow
-- **Human Gate B11:** Integrator approves qualification thresholds
-- **Human Gate B12:** Integrator approves pilot "no email required" policy (technical ≥10 → VERIFIED)
+### Cross-Cutting ✅ CLOSED
+- X1: `toolkit_tests/test_v33_regression.py` — 15 tests, all passing (committed 992cea47)
+- X2: Zero paid model calls — `mm_model_router.py` fail-closed, `paid_allowed=false`, `max_cost_usd=0`, fallback=DEFER (verified)
+- X3: `mm_reporting.daily_report` attestation includes `discovery_campaigns_run`, `pipeline_items_advanced`, `sends_executed` (committed 992cea47)
+- X4: `./mm doctor --profile research-only` includes SearXNG health check inline (existing)
+- X5: `state/alert-rules.yaml` with 6 rules — dead-letter growth, disk free, heartbeat age, discovery campaign failure, pipeline stall >2h, send without approval (committed 992cea47)
+- X6: Integrator approves 24h+ soak test plan — PENDING
 
-### Workpath C: First Customer-Facing Cycle (Human-Gated)
-- Prospect selection, audit packet, quote, consent, approval, send enable/execute CLIs
-- **Human Gates C10-C16:** Operator (Dion) approves per prospect: selection, audit packet, quote, consent basis, draft message, send enable, send execute
-- **Human Gate C17:** Integrator closes pilot cycle review
+### Verification (2026-12-19)
+- 15/15 v33 regression tests PASS
+- 16/16 pipeline tests PASS
+- 58/58 acceptance tests PASS (2 intentional skips)
+- `./mm doctor`: db_integrity=ok, models_enabled=false, $0 model cost, SearXNG OK
+- `./mm health`: supervisor running, heartbeat fresh, DLQ=3, all circuit breakers closed
+- `./mm metrics`: model_cost_usd=0.0, zero external sends
+- `./mm report daily`: attestation `external_sends: 0 · discovery_campaigns_run: 39 · pipeline_items_advanced: 3279 · sends_executed: 0 · model_calls: 0 · model_cost_usd: 0.0`
+- Supervisor restart recovery: ensure-running returns `already_running` (no duplicate restarts)
 
-### Cross-Cutting
-- v33 regression test suite
-- Zero paid model call verification
-- Daily report safety attestation updates
-- Alert rules for v33 operations
-- **Human Gate X6:** Integrator approves 24h+ soak test plan
+### Next Action
+Human gates A8, B11, B12, C10-C16, C17, X6 require explicit operator/integrator approval. After gate clearance, run 24h+ unattended soak, then Integrator-only merge to master (PR kept draft until gates green).
 
-**Next Action:** Create `upgrade/v33-execution` branch, begin Workpath A tasks A1-A5.
+## Local setup and verification
+Use the existing project Python environment rather than relying on globally
+installed packages:
+
+```bash
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/python -m pip install -r money-machine/requirements-email.txt
+.venv/bin/python -m pytest toolkit_tests -q
+.venv/bin/python money-machine/test_acceptance.py
+WA_BROWSER_E2E=1 .venv/bin/python -m pytest toolkit_tests/test_browser_e2e.py -q
+WA_BROWSER_E2E=1 .venv/bin/python -m pytest toolkit_tests/test_monthly_browser_e2e.py -q
+./mm doctor --profile research-only
+```
+
+Chromium is already installed on this Mac. If it is absent on a different host,
+install it through that host's approved package/network policy; do not weaken
+the repository's safety controls to bypass a sandbox restriction.
+
+## Remaining execution plan
+1. Reconcile the remaining older/local overlapping files one at a time. Keep
+   v32's newer safety and transport-off implementation unless a tested change
+   demonstrably improves it.
+2. Validate launchd/supervisor restart recovery and a 24-hour unattended local
+   soak: no duplicate work, a visible dead-letter queue, $0 model cost, and
+   zero external sends.
+3. Validate optional local SearXNG only when it is configured, and record a
+   clear blocked/deferred state if unavailable.
+4. Add focused regression tests for every accepted local module. Experimental
+   "transcendent" modules remain manual-only until their database contracts,
+   behavior, and tests are suitable for supported runtime registration.
+5. Keep browser tests opt-in in CI/local runs, but run them before release.
+6. Update `CURRENT_STATE.md` and this handoff after each completed phase with
+   commands and results, then make a focused commit and push only this branch.
+
+## Working conventions
+- Preserve unrelated local edits and inspect `git status` before editing.
+- Use focused commits with test evidence. Do not mass-merge archived code.
+- Treat errors as actionable only after reproducing them against the current
+  canonical entrypoint; stale `scripts/` paths are not canonical.
+- When a host capability is unavailable, fail closed and report it. Do not
+  replace a local-only safety boundary with a cloud service.
+
+## Human Gates (v33)
+- **A8:** Integrator approves pilot campaign configs before first run — PENDING
+- **B11:** Integrator approves qualification thresholds — PENDING
+- **B12:** Integrator approves pilot "no email required" policy — PENDING
+- **C10-C16:** Operator (Dion) per-prospect approvals — PENDING
+- **C17:** Integrator closes pilot cycle review — PENDING
+- **X6:** Integrator approves 24h+ soak test plan — PENDING
