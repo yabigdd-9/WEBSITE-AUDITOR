@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
 import unittest
+from datetime import datetime, timezone
 
 from scripts.hosted_intake import collect
 
