@@ -1,0 +1,39 @@
+name: Private agency review
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: agency-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/master' && vars.WA_FREE_REVIEW == 'true' && vars.WA_PIPELINE_ENABLED == 'true' && vars.WA_PIPELINE_STORAGE == 'postgres'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements-hosted-runtime.txt
+      - name: Configure verified Supabase TLS
+        uses: ./.github/actions/supabase-tls
+      - run: python -m scripts.install_reviewed_package
+      - run: python -m unittest toolkit_tests.test_agency_review
+      - run: python -m scripts.agency_review
+        env:
+          WA_FREE_REVIEW: ${{ vars.WA_FREE_REVIEW }}
+          WA_POSTGRES_DSN: ${{ secrets.WA_POSTGRES_DSN }}
+          MM_REPORT_PUBLIC_KEY_B64: ${{ vars.MM_REPORT_PUBLIC_KEY_B64 }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-agency-review
+          path: ${{ runner.temp }}/agency.enc
+          retention-days: 2
+          if-no-files-found: error
