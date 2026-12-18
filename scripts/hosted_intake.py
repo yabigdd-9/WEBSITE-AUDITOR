@@ -1,4 +1,5 @@
 """Collect a bounded review packet. No queue writes or outbound contact."""
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +35,10 @@ def main():
         raise RuntimeError("Missing report encryption configuration")
     document = collect(existing_adapter().searxng_candidates, datetime.now(timezone.utc))
     write_encrypted(document, key, Path(os.environ["RUNNER_TEMP"]) / "intake.enc")
+    if os.environ.get("WA_STAGE_REVIEW") == "true":
+        path = Path(os.environ["RUNNER_TEMP"]) / "pending-review.json"
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+            json.dump(document, out)
     print(f"Encrypted {len(document['candidates'])} candidates for review. Zero sends.")
 
 
