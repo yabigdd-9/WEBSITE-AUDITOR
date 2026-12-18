@@ -7,6 +7,7 @@ No fabrication: a check that cannot run is reported as ERROR, never as a pass or
 Usage:  python3 detect.py <url> [url ...]
         python3 detect.py --csv candidates.csv
 """
+import time
 import sys, ssl, socket, re, json, urllib.request, urllib.error, datetime
 from urllib.parse import urlparse, urljoin
 
@@ -84,6 +85,7 @@ def score_out(out):
 
 
 def detect(url):
+    link_deadline = time.monotonic() + 65
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
     host = urlparse(url).netloc
@@ -206,17 +208,23 @@ def detect(url):
         if len(links) >= 12:
             break
     broken = []
+    sampled = 0
     for u in links:
+        if time.monotonic() >= link_deadline:
+            out["errors"].append({"check":"internal_link", "error":"sampling time budget reached",
+                                  "remaining":len(links)-sampled, "classification":"NEEDS_CONFIRMATION"})
+            break
+        sampled += 1
         rr = fetch(u)
         if not rr["ok"] and rr["status"] in (404,410):
             broken.append({"url": u, "result": rr.get("error")})
         elif not rr['ok']:
             out['errors'].append({'check':'internal_link','url':u,'error':rr.get('error'),'classification':'NEEDS_CONFIRMATION'})
-    out["signals"]["links_sampled"] = len(links)
+    out["signals"]["links_sampled"] = sampled
     out["signals"]["links_broken"] = len(broken)
     if broken:
         defect("BROKEN_LINKS", "high",
-               f"{len(broken)} of {len(links)} sampled internal links are broken.",
+               f"{len(broken)} of {sampled} sampled internal links are broken.",
                json.dumps(broken[:5]))
 
     # --- social presence ---

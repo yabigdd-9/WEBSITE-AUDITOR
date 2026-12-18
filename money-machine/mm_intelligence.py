@@ -154,3 +154,60 @@ def assign_experiment(d,mid,industry,problem,offer,price_band,style,demo_type):
     variant='A' if int(sha(str(m['business_id'])+problem)[:8],16)%2==0 else 'B'
     d.execute('INSERT INTO mm_experiments(business_id,message_id,industry,problem,offer,price_band,style,demo_type,variant,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',(m['business_id'],mid,industry,problem,offer,price_band,style,demo_type,variant,now()))
     return dict(d.execute('SELECT * FROM mm_experiments WHERE message_id=?',(mid,)).fetchone())
+
+
+def generate_quote_for_business(d, business_id):
+    """Generate a deterministic NZD quote for a business based on opportunity scoring.
+
+    Args:
+        d: Database connection
+        business_id: ID of the business to quote for
+
+    Returns:
+        Dict with quote details: offer, scope, hours_range, floor_nzd, recommended_nzd, premium_nzd, gst, note
+    """
+    from mm_core import eligible, evidence
+    import mm_pipeline
+
+    # Check eligibility
+    try:
+        eligible(d, business_id)
+    except ValueError as ex:
+        raise ValueError(f'Business not eligible: {ex}')
+
+    # Get pipeline item for state and payload
+    item = mm_pipeline.item(d, business_id)
+    payload = json.loads(item['payload'] or '{}')
+
+    # Get opportunity score from payload
+    score = payload.get('opportunity_score', payload.get('score', 0))
+
+    # Infer problem type from audit evidence
+    # Check for technical issues in audit evidence
+    tech_score = payload.get('technical_score', 0)
+    commercial_score = payload.get('commercial_score', 0)
+
+    # Determine primary problem based on scores
+    if tech_score >= 40:
+        problem = 'conversion'  # Technical issues → conversion focus
+    elif commercial_score >= 30:
+        problem = 'lead_capture'  # Commercial opportunity → lead capture
+    else:
+        problem = 'reviews'  # Default: trust/reviews
+
+    # Get business details for quote
+    row = d.execute("SELECT name, region, public_website FROM businesses WHERE id=?", (business_id,)).fetchone()
+    business_name = row['name'] if row else f'Business {business_id}'
+
+    # Generate quote based on problem type and score
+    quote = quote_for_problem(problem, hours=[2, 8], hourly_floor=150, complexity=2, support_hours=1, proof_strength=0.5, urgency=0.3)
+
+    quote['business_id'] = business_id
+    quote['business_name'] = business_name
+    quote['problem_type'] = problem
+    quote['opportunity_score'] = score
+    quote['generated_at'] = now()
+    quote['version'] = 'v33-draft'
+    quote['note'] = 'Deterministic NZD quote from opportunity scoring. LLM cannot determine price. Scope and delivery must be confirmed.'
+
+    return quote

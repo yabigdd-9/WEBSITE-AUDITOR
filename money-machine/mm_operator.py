@@ -2,6 +2,7 @@
 """WEBSITES/BUISNESSaudits: deterministic local operator. Never sends or calls a model."""
 import argparse
 import contextlib
+from datetime import datetime
 from html.parser import HTMLParser
 import html
 import json
@@ -635,53 +636,124 @@ def main(argv=None):
         global_defaults=config.get('global',{})
         merged={**global_defaults,**campaign}
         import mm_discovery
-        query_template=merged.get('query_template','')
         region=merged.get('region','')
         endpoint=merged.get('endpoint','http://127.0.0.1:8888')
-        max_results=a.limit or merged.get('max_results',20)
+        max_results=a.limit or merged.get('max_results_per_query', merged.get('max_results', 30))
         source_lane=merged.get('source_provenance',{}).get('lane','searxng-campaign')
-        query=query_template.replace('{region}',region)
-        try:
-            candidates=mm_discovery.searxng_candidates(query,region,endpoint,max_results)
-        except mm_discovery.SearchBlocked as e:
-            out={'campaign_id':a.campaign,'query':query,'region':region,'dry_run':a.dry_run,
-                 'candidates':[],'blocked':{'code':e.code,'endpoint':e.endpoint,'detail':e.detail},
-                 'note':'Search lane is blocked in this environment; run on a host with a local SearXNG for ranked candidates.',
-                 'counts':{'inserted':0,'duplicates':0,'rejected':0},'external_sends':0}
-            print(json.dumps(out,indent=2,default=str));return 0
-        for c in candidates:
-            c['source']=f"searxng-campaign:{a.campaign}"
-            c['source_lane']=source_lane
+        queries = campaign.get('queries', [])
+        if not queries:
+            # Fallback to query_template if queries not defined
+            query_template = merged.get('query_template', '')
+            if query_template:
+                queries = [query_template.replace('{region}', region)]
+            else:
+                raise ValueError(f"Campaign {a.campaign} has no queries defined")
+
+        # Run all queries and collect candidates, deduplicating across queries
+        all_candidates = []
+        seen_hosts = set()
+        query_results = []
+        for query in queries:
+            try:
+                candidates = mm_discovery.searxng_candidates(query, region, endpoint, max_results)
+                # Deduplicate across queries in this campaign run
+                unique_candidates = []
+                for c in candidates:
+                    if c["canonical_host"] not in seen_hosts:
+                        seen_hosts.add(c["canonical_host"])
+                        unique_candidates.append(c)
+                all_candidates.extend(unique_candidates)
+                query_results.append({
+                    "query": query,
+                    "candidates_found": len(candidates),
+                    "unique_added": len(unique_candidates),
+                })
+            except mm_discovery.SearchBlocked as e:
+                query_results.append({
+                    "query": query,
+                    "blocked": {"code": e.code, "endpoint": e.endpoint, "detail": e.detail},
+                })
+            except Exception as e:
+                query_results.append({
+                    "query": query,
+                    "error": str(e)[:200],
+                })
+
+        # Add source provenance to all candidates
+        for c in all_candidates:
+            c['source'] = f"searxng-campaign:{a.campaign}"
+            c['source_lane'] = source_lane
+
+        # Ingest all candidates
         with contextlib.closing(connect()) as d,d:
-            result=mm_discovery.ingest(d,candidates,actor=f"mm-discover-campaign:{a.campaign}",dry_run=a.dry_run)
-        result['dry_run']=a.dry_run
-        result['campaign_id']=a.campaign
-        result['external_sends']=0
-        # Persist campaign result to state/discovery-campaigns/
+            result = mm_discovery.ingest(d, all_candidates, actor=f"mm-discover-campaign:{a.campaign}", dry_run=a.dry_run)
+
+        # Build comprehensive run summary
+        run_summary = {
+            "campaign_id": a.campaign,
+            "name": campaign.get("name", a.campaign),
+            "region": region,
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "endpoint": endpoint,
+            "dry_run": a.dry_run,
+            "queries": queries,
+            "max_results_per_query": max_results,
+            "query_results": query_results,
+            "total_candidates": len(all_candidates),
+            "ingest_summary": result.get("counts", {}),
+            "inserted": result.get("inserted", []),
+            "duplicates": result.get("duplicates", []),
+            "rejected": result.get("rejected", []),
+        }
+
+        # Persist campaign run to state/discovery-campaigns/
         import json as _json
         from datetime import datetime as _dt
-        state_dir=r/'state'/'discovery-campaigns'
-        state_dir.mkdir(parents=True,exist_ok=True)
-        timestamp=_dt.utcnow().strftime('%Y%m%dT%H%M%S')
-        filename=state_dir/f"{a.campaign}-{timestamp}.jsonl"
-        record={'campaign_id':a.campaign,'timestamp':_dt.utcnow().isoformat()+'Z',
-                'summary':result.get('counts',{}),
-                'candidates_sample':[{'business_id':c.get('business_id'),'canonical_host':c.get('canonical_host')} for c in result.get('inserted',[])[:10]],
-                'dry_run':a.dry_run}
-        with filename.open('a',encoding='utf-8') as f:
-            f.write(_json.dumps(record,sort_keys=True)+'\n')
+        state_dir = r / 'state' / 'discovery-campaigns'
+        state_dir.mkdir(parents=True, exist_ok=True)
+
+        # JSONL file per campaign
+        campaign_file = state_dir / f"{a.campaign}.jsonl"
+        record = {
+            "campaign_id": a.campaign,
+            "timestamp": _dt.utcnow().isoformat() + "Z",
+            "total_candidates": len(all_candidates),
+            "ingested": result.get("counts", {}).get("inserted", 0),
+            "duplicates": result.get("counts", {}).get("duplicates", 0),
+            "rejected": result.get("counts", {}).get("rejected", 0),
+            "dry_run": a.dry_run,
+        }
+        with campaign_file.open('a', encoding='utf-8') as f:
+            f.write(_json.dumps(record, sort_keys=True) + '\n')
+
+        # Also write a summary index
+        index_file = state_dir / "index.json"
+        index = []
+        if index_file.exists():
+            try:
+                index = _json.loads(index_file.read_text(encoding="utf-8"))
+            except Exception:
+                index = []
+        index.append(record)
+        index = index[-100:]  # Keep last 100
+        index_file.write_text(_json.dumps(index, indent=2, sort_keys=True))
+
         # Record in campaign_businesses table
         if not a.dry_run:
             from mm_core import now as _now
-            ts=_now()
-            for item in result.get('inserted',[]):
-                bid=item.get('business_id')
-                if bid and bid>0:
+            ts = _now()
+            for item in result.get('inserted', []):
+                bid = item.get('business_id')
+                if bid and bid > 0:
                     try:
-                        d.execute("INSERT OR IGNORE INTO campaign_businesses(campaign_id,business_id,assigned_at) VALUES(?,?,?)",(a.campaign,bid,ts))
+                        d.execute("INSERT OR IGNORE INTO campaign_businesses(campaign_id,business_id,assigned_at) VALUES(?,?,?)", (a.campaign, bid, ts))
                     except Exception:
                         pass
-        print(json.dumps(result,indent=2,default=str));return 0
+
+        # Output the run summary
+        run_summary['external_sends'] = 0
+        print(json.dumps(run_summary, indent=2, default=str))
+        return 0
     if a.cmd=='searxng-verify':
         from urllib.request import urlopen
         from urllib.error import URLError
@@ -779,18 +851,18 @@ def main(argv=None):
                 else:
                     result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-health':result=mm_pipeline.health(d)
-            elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state))
-            elif a.cmd=='pipeline-requeue':result=dict(mm_pipeline.requeue_permanent_failure(d,a.id,a.reason,a.actor))
-            elif a.cmd=='pipeline-transition':result=dict(mm_pipeline.transition(d,a.id,a.to,a.actor,a.reason))
+            elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state));d.commit()
+            elif a.cmd=='pipeline-requeue':result=dict(mm_pipeline.requeue_permanent_failure(d,a.id,a.reason,a.actor));d.commit()
+            elif a.cmd=='pipeline-transition':result=dict(mm_pipeline.transition(d,a.id,a.to,a.actor,a.reason));d.commit()
             elif a.cmd=='prospect-select':
                 import mm_pipeline
                 result=mm_pipeline.prospect_select(d, a.state, a.limit, a.output)
             elif a.cmd=='approval-check':result=mm_approval.evaluate(d,a.id)
-            elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason)
+            elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason);d.commit()
             # Phase 2 handlers
             elif a.cmd=='phase2-run':
                 import mm_phase2
-                result=mm_phase2.run_phase2_for_approved(d)
+                result=mm_phase2.run_phase2_for_approved(d);d.commit()
             elif a.cmd=='email-status':
                 import mm_email_store
                 result=mm_email_store.status(d,a.id)
@@ -800,7 +872,7 @@ def main(argv=None):
                 else:
                     import mm_deploy
                     tests=['test_acceptance','test_email_finder','test_email_hardening','test_email_integration','test_lead_qualifier','test_outreach','test_pipeline','test_polish']
-                    result=mm_deploy.deploy(d,sys.executable,tests,a.candidate)
+                    result=mm_deploy.deploy(d,sys.executable,tests,a.candidate);d.commit()
             elif a.cmd=='pipeline-run':
                 names=getattr(a,'worker',None) or list(mm_workers.WORKERS)
                 workers=[mm_pipeline.Worker('worker-'+name,*mm_workers.WORKERS[name],
@@ -810,6 +882,7 @@ def main(argv=None):
                     sleep_seconds=float(getattr(a,'sleep',60)),
                     max_cycles=int(getattr(a,'cycles',0) or 0),
                     report_every=int(getattr(a,'report_every',10)))
+                d.commit()
                 result={'cycles':cycles,'workers':sorted(names)}
         print(json.dumps(result,indent=2,default=str));return 0
     if a.cmd=='init':
@@ -879,6 +952,9 @@ def main(argv=None):
                         finish_job(d,a.key,result)
                     except Exception as ex:
                         finish_job(d,a.key,{},str(ex));d.commit();raise
+            # Commit for all write commands in this block
+            if a.cmd not in ('daily','run-day','status','money','learn','doctor','draft-review'):
+                d.commit()
     print(json.dumps(result,indent=2))
     return 2 if a.cmd=='model-request' else 0
 

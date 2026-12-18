@@ -355,112 +355,143 @@ class PipelineStore:
             ],
         )
 
-    @contextmanager
+    class _TransactionContext:
+        """Class-based context manager for database transactions.
+
+        Avoids generator throw() issues with ExitStack by using a proper
+        __enter__/__exit__ protocol instead of @contextmanager generator.
+        """
+
+        def __init__(self, store, bootstrap=False):
+            self.store = store
+            self.bootstrap = bootstrap
+            self.db = None
+            self.job_id = None
+            self.operations = None
+            self.state = None
+            self._attempt = 0
+            self._max_retries = 5
+            self._base_delay = 0.1
+
+        def __enter__(self):
+            import random
+            import time
+            from scripts.operational_ledger import OperationalLedger
+
+            for attempt in range(self._max_retries):
+                self._attempt = attempt
+                # Close any previous connection
+                if self.db is not None:
+                    try:
+                        self.db.close()
+                    except Exception:
+                        pass
+
+                self.db = self.store._connect()
+                self.operations = OperationalLedger(self.store.operations_path)
+
+                # On macOS, SQLite lock release can be slow; wait briefly before first attempt
+                if attempt > 0:
+                    time.sleep(0.2)
+
+                # BEGIN IMMEDIATE - fail fast on lock contention, outer loop will retry
+                try:
+                    self.db.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as e:
+                    if "database is locked" in str(e):
+                        if attempt < self._max_retries - 1:
+                            delay = self._base_delay * (2 ** attempt) + random.uniform(0, 0.1)
+                            time.sleep(delay)
+                            continue
+                    raise
+
+                self.state = self.store._load(self.db)
+                if self.bootstrap:
+                    if self.state is not None:
+                        self.db.close()
+                        self.db = None
+                        raise ValueError("Refusing to bootstrap over existing state")
+                    from scripts.cloud_prospect_pipeline import empty_state
+
+                    self.state = empty_state()
+                elif self.state is None:
+                    self.db.close()
+                    self.db = None
+                    raise ValueError("First run requires explicit bootstrap")
+
+                committed = self.db.execute(
+                    "SELECT json_extract(body,'$._store_last_committed_job') FROM metadata WHERE singleton=1"
+                ).fetchone()
+                self.job_id = self.operations.start(committed[0] if committed else None)
+                self.store._active_job = (self.job_id, copy.deepcopy(self.state))
+
+                return self.state
+
+            # If we reach here, all retries exhausted
+            raise sqlite3.OperationalError("Database is locked after multiple retries")
+
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            import time
+            import random
+
+            try:
+                if exc_type is not None:
+                    # Exception occurred - rollback
+                    if self.db is not None:
+                        self.db.rollback()
+                    if self.job_id is not None and self.operations is not None:
+                        self.operations.finish(self.job_id, "failed")
+                    # Don't suppress the exception
+                    return False
+                else:
+                    # Success - save and commit
+                    self.store._save(self.db, self.state, job_id=self.job_id)
+                    self.db.commit()
+                    self.operations.finish(self.job_id, "succeeded")
+                    return True
+            except sqlite3.OperationalError as e:
+                if "database is locked" in str(e) and self._attempt < self._max_retries - 1:
+                    if self.db is not None:
+                        self.db.rollback()
+                    if self.job_id is not None and self.operations is not None:
+                        self.operations.finish(self.job_id, "failed")
+                    delay = self._base_delay * (2 ** self._attempt) + random.uniform(0, 0.1)
+                    time.sleep(delay)
+                    # Cannot retry from __exit__ - raise to indicate failure
+                    raise
+                if self.db is not None:
+                    self.db.rollback()
+                if self.job_id is not None and self.operations is not None:
+                    self.operations.finish(self.job_id, "failed")
+                raise
+            except BaseException:
+                if self.db is not None:
+                    self.db.rollback()
+                if self.job_id is not None and self.operations is not None:
+                    self.operations.finish(self.job_id, "failed")
+                raise
+            finally:
+                try:
+                    self.store._active_job = None
+                    if self.db is not None:
+                        self.db.close()
+                except Exception:
+                    pass
+
     def transaction(self, *, bootstrap=False):
         """Hold a single writer lock across selection, audit and state commit.
 
         Competing workers fail before performing requests. Crash rolls back the
         transaction; no claim of exactly-once HTTP fetching is made.
         """
-        import random
-        import time
-
-        max_retries = 5
-        base_delay = 0.1
-        db = None
-        for attempt in range(max_retries):
-            # Close any previous connection before creating a new one
-            if db is not None:
-                try:
-                    db.close()
-                except Exception:
-                    pass
-            db = self._connect()
-            job_id = None
-            from scripts.operational_ledger import OperationalLedger
-
-            operations = None
-            try:
-                operations = OperationalLedger(self.operations_path)
-                # On macOS, SQLite lock release can be slow; wait briefly before first attempt
-                time.sleep(0.2)
-                # Retry BEGIN IMMEDIATE on "database is locked"
-                for begin_attempt in range(10):
-                    try:
-                        db.execute("BEGIN IMMEDIATE")
-                        break
-                    except sqlite3.OperationalError as e:
-                        if "database is locked" in str(e):
-                            if begin_attempt < 9:
-                                time.sleep(0.3 * (2 ** begin_attempt) + random.uniform(0, 0.2))
-                                continue
-                        raise
-                state = self._load(db)
-                if bootstrap:
-                    if state is not None:
-                        raise ValueError("Refusing to bootstrap over existing state")
-                    from scripts.cloud_prospect_pipeline import empty_state
-
-                    state = empty_state()
-                elif state is None:
-                    raise ValueError("First run requires explicit bootstrap")
-                committed = db.execute(
-                    "SELECT json_extract(body,'$._store_last_committed_job') FROM metadata WHERE singleton=1"
-                ).fetchone()
-                job_id = operations.start(committed[0] if committed else None)
-                self._active_job = (job_id, copy.deepcopy(state))
-                yield state
-                self._save(db, state, job_id=job_id)
-                db.commit()
-                operations.finish(job_id, "succeeded")
-                return  # Success, exit the retry loop
-            except sqlite3.OperationalError as e:
-                if "database is locked" in str(e) and attempt < max_retries - 1:
-                    db.rollback()
-                    if job_id is not None:
-                        operations.finish(job_id, "failed")
-                    delay = base_delay * (2 ** attempt) + random.uniform(0, 0.1)
-                    time.sleep(delay)
-                    continue
-                db.rollback()
-                if job_id is not None:
-                    operations.finish(job_id, "failed")
-                raise
-            except BaseException:
-                db.rollback()
-                if job_id is not None:
-                    operations.finish(job_id, "failed")
-                raise
-            finally:
-                try:
-                    self._active_job = None
-                    if db is not None:
-                        db.close()
-                        db = None
-                except Exception:
-                    pass
-            # If we reach here without returning, retry
-            if attempt < max_retries - 1:
-                delay = base_delay * (2 ** attempt) + random.uniform(0, 0.1)
-                time.sleep(delay)
-            else:
-                raise sqlite3.OperationalError("Database is locked after multiple retries")
-
-    def reserve_attempt(self, prospect_id, audit_id, *, now, daily_limit):
-        """Commit quota reservation before HTTP, even if queue state rolls back."""
-        if self._active_job is None:
-            raise ValueError("A serialized queue transaction is required")
-        from scripts.operational_ledger import OperationalLedger
-
-        job_id, baseline = self._active_job
-        return OperationalLedger(self.operations_path).reserve(
-            job_id, prospect_id, audit_id, now=now, daily_limit=daily_limit, baseline=baseline,
-        )
+        ctx = self._TransactionContext(self, bootstrap=bootstrap)
+        state = ctx.__enter__()
+        return _TransactionGuard(ctx, state)
 
     def read(self):
+        """A consistent read snapshot across all tables."""
         db = self._connect()
         try:
-            # A consistent read snapshot across all tables.
             db.execute("BEGIN")
             return self._load(db)
         finally:
@@ -521,3 +552,42 @@ class PipelineStore:
                 output.close()
             if source is not None:
                 source.close()
+
+    def reserve_attempt(self, prospect_id, audit_id, *, now, daily_limit):
+        """Commit quota reservation before HTTP, even if queue state rolls back.
+
+        Only works inside an active transaction context (after store.transaction().__enter__).
+        """
+        if self._active_job is None:
+            raise ValueError("A serialized queue transaction is required")
+        from scripts.operational_ledger import OperationalLedger
+
+        job_id, baseline = self._active_job
+        return OperationalLedger(self.operations_path).reserve(
+            job_id, prospect_id, audit_id, now=now, daily_limit=daily_limit, baseline=baseline,
+        )
+
+
+class _TransactionGuard:
+    """Guard object returned by transaction() that implements the context manager protocol."""
+
+    def __init__(self, ctx, state):
+        self.ctx = ctx
+        self.state = state
+
+    def __enter__(self):
+        return self.state
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        return self.ctx.__exit__(exc_type, exc_val, exc_tb)
+
+    def reserve_attempt(self, prospect_id, audit_id, *, now, daily_limit):
+        """Commit quota reservation before HTTP, even if queue state rolls back."""
+        if self._active_job is None:
+            raise ValueError("A serialized queue transaction is required")
+        from scripts.operational_ledger import OperationalLedger
+
+        job_id, baseline = self._active_job
+        return OperationalLedger(self.operations_path).reserve(
+            job_id, prospect_id, audit_id, now=now, daily_limit=daily_limit, baseline=baseline,
+        )

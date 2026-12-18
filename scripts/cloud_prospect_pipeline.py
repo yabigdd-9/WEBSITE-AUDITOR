@@ -263,11 +263,23 @@ def process(
             continue
         if p["status"] not in {"queued", "retry"} or p["next_attempt"] > now:
             continue
+
+        # Call attempt_reserver if provided (for database-backed operational ledger).
+        # If it returns False, the prospect is quota-blocked for this run.
+        # Must check BEFORE creating attempt to avoid counting blocked attempts.
+        audit_id = hashlib.sha256(f"{identity}:{run_id}:{p['attempts'] + 1}".encode()).hexdigest()
+        if attempt_reserver is not None and not attempt_reserver(
+            identity, audit_id, now=now, daily_limit=daily_limit
+        ):
+            p["operational_status"] = "quota_blocked"
+            event(state, now, run_id, identity, "budget", "blocked", "quota_exhausted")
+            continue
+
         used += 1
         p["attempts"] += 1
         p["last_attempt"] = timestamp(now)
         attempt = dict(
-            audit_id=hashlib.sha256(f"{identity}:{run_id}:{p['attempts']}".encode()).hexdigest(),
+            audit_id=audit_id,
             prospect_id=identity, domain=p["domain"], execution_timestamp=timestamp(now),
             pipeline_run_id=run_id,
             auditor_version=version("website-auditor"), status="failed",
@@ -277,15 +289,6 @@ def process(
             checks_completed=[],
         )
         history.append(attempt)
-
-        # Call attempt_reserver if provided (for database-backed operational ledger).
-        # If it returns False, the prospect is quota-blocked for this run.
-        if attempt_reserver is not None and not attempt_reserver(
-            identity, attempt["audit_id"], now=now, daily_limit=daily_limit
-        ):
-            p["operational_status"] = "quota_blocked"
-            event(state, now, run_id, identity, "budget", "blocked", "quota_exhausted")
-            continue
 
         # PRE-HTTP RESERVATION: Mark prospect as reserved and seal checkpoint
         # before any external HTTP request. This guarantees at-most-once semantics
@@ -370,6 +373,7 @@ def metrics(state):
         audits_failed=sum(p["status"] == "failed" for p in prospects),
         retries_pending=sum(p["status"] == "retry" for p in prospects),
         drafts_ready=ready,
+        proposal_drafts_ready=ready,
         approvals_pending=ready,
         contacts_sent=0,
         provider_accepted=0,
@@ -455,6 +459,7 @@ def main(argv=None):
     storage = parser.add_mutually_exclusive_group(required=True)
     storage.add_argument("--state", type=Path)
     storage.add_argument("--database", type=Path, help="Private durable SQLite; never an Actions artifact")
+    storage.add_argument("--postgres", action="store_true", help="Use Postgres backend")
     parser.add_argument("--bootstrap", action="store_true")
     parser.add_argument("--paused", action="store_true", help="Record a paused run without processing stages")
     parser.add_argument("--max-audits", type=int, default=3)
@@ -497,6 +502,18 @@ def main(argv=None):
                         "pause",
                         "succeeded",
                     )
+            elif args.postgres:
+                from scripts.postgres_store import PostgresPipelineStore
+                store = PostgresPipelineStore()
+                with store.transaction() as state:
+                    event(
+                        state,
+                        int(datetime.now(timezone.utc).timestamp()),
+                        os.environ.get("GITHUB_RUN_ID", "local"),
+                        "0" * 64,
+                        "pause",
+                        "succeeded",
+                    )
             elif args.state:
                 if args.bootstrap and args.state.exists():
                     raise ValueError("Refusing to replace an existing checkpoint")
@@ -523,13 +540,20 @@ def main(argv=None):
 
                 if os.environ.get("WA_RECOVERY_RUN"):
                     raise ValueError("Artifact recovery does not apply to SQLite")
-                state = stack.enter_context(
-                    PipelineStore(args.database).transaction(bootstrap=args.bootstrap)
-                )
+                store = PipelineStore(args.database)
+                state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
+            elif args.postgres:
+                from scripts.postgres_store import PostgresPipelineStore
+
+                if os.environ.get("WA_RECOVERY_RUN"):
+                    raise ValueError("Artifact recovery does not apply to Postgres")
+                store = PostgresPipelineStore()
+                state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
             else:
                 if args.bootstrap and args.state.exists():
                     raise ValueError("Refusing to replace an existing checkpoint")
                 state = empty_state() if args.bootstrap else unseal(args.state, key)
+                store = None
             recovery = os.environ.get("WA_RECOVERY_RUN", "").strip()
             if recovery:
                 if not recovery.isdecimal() or args.bootstrap:
@@ -562,13 +586,9 @@ def main(argv=None):
                         seal(current_state, args.state, key)
 
                 attempt_reserver = None
-                if args.database:
-                    from scripts.pipeline_store import PipelineStore
-
+                if args.database or args.postgres:
                     if os.environ.get("WA_RECOVERY_RUN"):
                         raise ValueError("Artifact recovery does not apply to a database")
-                    store = PipelineStore(args.database)
-                    state = stack.enter_context(store.transaction(bootstrap=args.bootstrap))
                     def attempt_reserver(prospect_id, audit_id, *, now, daily_limit):
                         return store.reserve_attempt(
                             prospect_id, audit_id,

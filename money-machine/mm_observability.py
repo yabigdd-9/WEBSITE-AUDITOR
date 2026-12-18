@@ -24,7 +24,7 @@ def _open():
     return core.connect(path, readonly=True)
 
 
-def health() -> dict:
+def health(show_pipeline_detail=False) -> dict:
     from supervisor.cli import cmd_health
     from types import SimpleNamespace
 
@@ -39,6 +39,14 @@ def health() -> dict:
         result["alerts"] = mm_reporting.evaluate_alerts()["alerts"]
     except Exception as ex:  # never let alerting break the health probe
         result["alerts"] = [{"rule": "evaluate_alerts", "status": "ERROR", "detail": str(ex)}]
+    # P17/P33: circuit breaker status per service
+    if show_pipeline_detail:
+        import mm_pipeline
+        d = _open()
+        if d is not None:
+            with contextlib.closing(d):
+                breakers = {r['service']: r['state'] for r in d.execute("SELECT * FROM circuit_breakers")}
+                result["circuit_breakers"] = breakers
     return result
 
 
@@ -48,6 +56,7 @@ def metrics() -> dict:
         "metrics": {},
         "pipeline_states": {},
         "model_cost_usd": 0,
+        "discovery_campaigns": {},
     }
     d = _open()
     if d is None:
@@ -70,6 +79,23 @@ def metrics() -> dict:
         if "mm_model_invocations" in tables:
             spent = d.execute("SELECT coalesce(sum(cost_usd),0) FROM mm_model_invocations").fetchone()[0]
             result["model_cost_usd"] = float(spent or 0)
+        # Discovery campaign metrics (A7)
+        if "campaign_businesses" in tables:
+            campaigns = d.execute("""
+                SELECT campaign_id, count(*) as business_count,
+                       min(assigned_at) as first_assigned, max(assigned_at) as last_assigned
+                FROM campaign_businesses
+                GROUP BY campaign_id
+                ORDER BY last_assigned DESC
+            """).fetchall()
+            result["discovery_campaigns"] = {
+                r[0]: {
+                    "businesses_assigned": r[1],
+                    "first_assigned": r[2],
+                    "last_assigned": r[3],
+                }
+                for r in campaigns
+            }
     return result
 
 

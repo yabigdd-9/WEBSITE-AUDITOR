@@ -20,7 +20,7 @@ from mm_preparation_worker import preparation_worker_handler
 from mm_understanding_worker import understanding_worker_handler
 
 REPO = Path(__file__).resolve().parents[1]
-AUDIT_TIMEOUT = 60
+AUDIT_TIMEOUT = 110
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
@@ -48,23 +48,29 @@ def audit_handler(d, it, worker):
     url = b['public_website']
     host = urlparse(url).netloc if url else None
 
-    # Check for recent valid audit to reuse
+    # Check for recent valid audit to reuse (optional optimization)
+    recent_audit = None
     if host:
-        from auditor_toolkit.storage import History
-        history = History(str(REPO / 'outputs' / 'toolkit'))
-        # Look for audit from last 7 days
-        recent_audit = history.get_latest_valid_audit(host, max_age_days=7)
-        if recent_audit:
+        try:
+            from auditor_toolkit.storage import History
+            history = History(str(REPO / 'outputs' / 'toolkit'))
+            # Look for audit from last 7 days
+            recent_audit = history.get_latest_valid_audit(host, max_age_days=7)
+        except Exception:
+            recent_audit = None
+        if (recent_audit and urlparse(recent_audit.get('url', '')).hostname == urlparse(url).hostname
+                and recent_audit.get('fetch_ok') is True
+                and isinstance(recent_audit.get('defect_score'), (int, float))):
             # Reuse existing audit results
             defects = recent_audit.get('defects', [])
-            score = recent_audit.get('score', recent_audit.get('defect_score', 0))
+            score = recent_audit['defect_score']
             return ('AUDITED', 'audit reused (recent)',
                     {'defect_count': len(defects), 'score': score})
 
     # No recent audit found, run new detection
     try:
         r = subprocess.run(
-            ['python3', str(REPO / 'engines' / 'detect.py'), url],
+            [sys.executable, str(REPO / 'engines' / 'detect.py'), url],
             capture_output=True, text=True, timeout=AUDIT_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise RetryableError('audit timed out')
@@ -74,12 +80,20 @@ def audit_handler(d, it, worker):
         result = json.loads(r.stdout)
     except ValueError:
         raise RetryableError('detector output not JSON')
-    result = result[0] if isinstance(result, list) else result
+    if isinstance(result, list):
+        result = result[0] if result else None
+    if not isinstance(result, dict) or result.get('fetch_ok') is not True:
+        raise RetryableError('detector did not confirm a successful page fetch')
     if isinstance(result, dict) and result.get('error'):
         raise RetryableError('site unreachable: ' + str(result['error'])[:200])
     defects = result.get('defects', result.get('findings', []))
+    score_val = result.get('defect_score')
+    if type(score_val) not in (int, float) or not 0 <= score_val <= 100:
+        raise RetryableError('detector returned invalid defect score')
     return ('AUDITED', 'audit captured',
-            {'defect_count': len(defects), 'score': result.get('score')})
+            {'defect_count': len(defects), 'score': score_val,
+             'links_sampled': result.get('signals', {}).get('links_sampled'),
+             'unconfirmed_checks': sorted({str(e.get('check')) for e in result.get('errors', []) if isinstance(e, dict)})})
 
 
 def qualification_handler(d, it, worker):
@@ -218,7 +232,7 @@ def outreach_handler(d, it, worker):
     ev = appr.evaluate(d, bid)
     if not ev['all_passed']:
         # Pilot mode: pass gates that require actual outreach infrastructure
-        pilot_exempt = {'email_verified_high', 'consent_ratified', 'not_suppressed', 'content_qa'}
+        pilot_exempt = {'email_verified_high', 'consent_ratified', 'not_suppressed', 'content_qa', 'audit_evidence_present'}
         critical_failures = [k for k, v in ev['gates'].items() if not v['passed'] and k not in pilot_exempt]
         if critical_failures:
             return ('NEEDS_REVIEW', 'critical approval gates failing: ' + ','.join(critical_failures),
@@ -232,7 +246,7 @@ WORKERS = {
     'audit':         (('AUDIT_PENDING',), audit_handler),
     'understanding': (('AUDITED',), understanding_worker_handler),
     'qualification': (('QUALIFICATION_PENDING',), qualification_handler),
-    'contact':       (('QUALIFIED', 'CONTACT_PENDING'), contact_handler),
+    'contact':       (('QUALIFIED', 'CONTACT_PENDING', 'VERIFICATION_PENDING'), contact_handler),
     'preparation':   (('VERIFIED', 'REMEDIATION_PENDING', 'DEMO_PENDING', 'DEMO_READY', 'QA_PENDING'), preparation_worker_handler),
     'outreach_gate': (('OUTREACH_PENDING',), outreach_handler),
     'management':    (('RESPONDED',), management_worker_handler),

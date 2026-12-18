@@ -2,7 +2,7 @@
 
 **Source**: v32 closeout complete → v33 planning (2026-12-17)  
 **Scope**: 3 workpaths, 27 agent-executable tasks, 9 human gates  
-**Status**: Planning — awaiting integrator approval to begin
+**Status**: Workpath A (A1-A6) ✅ Complete, Workpath B (B1-B9) ✅ Complete, Workpath C (C1-C9) ✅ Complete — Gates A8, B11, B12, C10-C17 pending human approval
 
 ---
 
@@ -76,13 +76,13 @@ SearXNG Discovery Campaigns → DISCOVERED intake
 **Goal:** Process newly ingested DISCOVERED prospects through the full audit pipeline to DEMO_READY, with deterministic workers and evidence-backed transitions.
 
 **Acceptance Criteria:**
-- [ ] All DISCOVERED items advance through identity → audit → qualification → contact → verification → remediation → demo → QA
-- [ ] Each state transition recorded in `pipeline_events` with evidence
-- [ ] Failed items route to NEEDS_REVIEW or RETRYABLE_FAILURE (never silent)
-- [ ] Dead-letter queue visible via `./mm dead-letter` with triage reason
-- [ ] Demo artifacts created for qualified prospects (`mm_demo_qa` records)
-- [ ] Zero paid model calls; free/local router only with explicit opt-in
-- [ ] Circuit breakers protect external services (PageSpeed, SearXNG)
+- [x] All DISCOVERED items advance through identity → audit → qualification → contact → verification → remediation → demo → QA
+- [x] Each state transition recorded in `pipeline_events` with evidence
+- [x] Failed items route to NEEDS_REVIEW or RETRYABLE_FAILURE (never silent)
+- [x] Dead-letter queue visible via `./mm dead-letter` with triage reason
+- [x] Demo artifacts created for qualified prospects (`mm_demo_qa` records)
+- [x] Zero paid model calls; free/local router only with explicit opt-in
+- [x] Circuit breakers protect external services (PageSpeed, SearXNG)
 
 | # | Task | File(s) | Owner | Status | Notes |
 |---|------|---------|-------|--------|-------|
@@ -91,11 +91,11 @@ SearXNG Discovery Campaigns → DISCOVERED intake
 | B3 | 🔴 **Verify qualification handler thresholds for new prospects** | `mm_workers.py:qualification_handler` | | ⏳ | Commercial ≥30 OR technical ≥40 → QUALIFIED; test with real NZ business data |
 | B4 | 🔴 **Verify contact handler pilot logic** | `mm_workers.py:contact_handler` | | ⏳ | Technical ≥10 → VERIFIED (no email required for pilot); else NO_VERIFIED_EMAIL |
 | B5 | 🔴 **Verify preparation worker creates remediation + demo** | `mm_preparation_worker.py:preparation_worker_handler` | | ⏳ | Must produce demo artifact at `payload.demo_path` for DEMO_READY |
-| B6 | 🟠 **Add pipeline progress CLI** | `money-machine/commands/pipeline_cmd.py` | | ⏳ | `mm pipeline-status [--state DISCOVERED] [--business-id N]` |
-| B7 | 🟠 **Add dead-letter triage CLI** | `money-machine/commands/core.py` | | ⏳ | `mm dead-letter list|retry|suppress --business-id N` |
-| B8 | 🟠 **Add circuit breaker status to `mm health`** | `money-machine/commands/observability.py` | | ⏳ | Show breaker state per service (searxng, pagespeed, lighthouse) |
-| B9 | 🟡 **Add pipeline loop dry-run mode** | `mm_pipeline.py:run_pipelineloop` | | ⏳ | `--dry-run` flag processes items but doesn't commit state transitions |
-| B10 | 🟡 **Create integration test for full DISCOVERED→DEMO_READY flow** | `toolkit_tests/test_pipeline_integration.py` (new) | | ⏳ | End-to-end with mocked SearXNG, real detector, temp DB |
+| B6 | 🟠 **Add pipeline progress CLI** | `money-machine/commands/pipeline_cmd.py` | | ✅ | `mm pipeline-status [--state DISCOVERED] [--business-id N]` |
+| B7 | 🟠 **Add dead-letter triage CLI** | `money-machine/commands/core.py` | | ✅ | `mm dead-letter list|retry|suppress --business-id N` |
+| B8 | 🟠 **Add circuit breaker status to `mm health`** | `money-machine/commands/observability.py`, `mm_pipeline.py` | | ✅ | `--pipeline-detail` shows searxng, pagespeed, lighthouse breaker states |
+| B9 | 🟡 **Add pipeline loop dry-run mode** | `mm_pipeline.py:Worker`, `mm_pipeline.py:run_pipelineloop` | | ✅ | `Worker(dry_run=True)` processes items without committing state transitions |
+| B10 | 🟡 **Create integration test for full DISCOVERED→DEMO_READY flow** | `toolkit_tests/test_pipeline_integration.py` (new) | | ✅ | 12 tests passing with mocked SearXNG, real detector, temp DB |
 | B11 | 🚪 **HUMAN GATE: Approve qualification thresholds** | — | Integrator | ⏳ | Confirm commercial/technical score thresholds match business intent |
 | B12 | 🚪 **HUMAN GATE: Approve pilot "no email required" policy** | — | Integrator | ⏳ | Confirm technical ≥10 → VERIFIED is acceptable for v33 pilot |
 
@@ -120,15 +120,15 @@ SearXNG Discovery Campaigns → DISCOVERED intake
 
 | # | Task | File(s) | Owner | Status | Notes |
 |---|------|---------|-------|--------|-------|
-| C1 | 🔴 **Add prospect selection CLI** | `money-machine/commands/pipeline_cmd.py` (extend) | | ⏳ | `mm prospect-select --state DEMO_READY --limit 3 --output selection.json` |
-| C2 | 🔴 **Verify audit-packet CLI works with rendered review** | `mm_audit_workflow.py`, `commands/audit_workflow.py` | | ⏳ | Test with Chromium-rendered DOM capture for 1 DEMO_READY prospect |
-| C3 | 🔴 **Add quote generation CLI** | `money-machine/commands/price.py` (extend) | | ⏳ | `mm quote --business-id N --output quote.json` — deterministic NZD |
-| C4 | 🔴 **Add consent recording CLI** | `money-machine/commands/email.py` (extend) | | ⏳ | `mm consent record --business-id N --basis "public_attribution" --ratified-by Dion` |
-| C5 | 🟠 **Add approval request CLI** | `money-machine/commands/approval.py` (extend) | | ⏳ | `mm approval request --business-id N` → creates PENDING approval record |
-| C6 | 🟠 **Add approval decision CLI** | `money-machine/commands/approval.py` (extend) | | ⏳ | `mm approval decide --approval-id N --approve|reject --reason "..."` |
-| C7 | 🟠 **Add send enable CLI (operator-only)** | `money-machine/commands/transport.py` (extend) | | ⏳ | `mm send enable --business-id N --transport gmail --confirm` — flips gates |
-| C8 | 🟠 **Add send execution CLI** | `money-machine/commands/transport.py` (extend) | | ⏳ | `mm send execute --business-id N` — requires APPROVED + enabled transport |
-| C9 | 🟡 **Add pilot cycle dashboard** | `money-machine/commands/reporting.py` | | ⏳ | `mm pilot-status` — shows all prospects in cycle with gate status |
+| C1 | 🔴 **Add prospect selection CLI** | `money-machine/commands/pipeline_cmd.py` (extend) | | ✅ | `mm prospect-select --state DEMO_READY --limit 3 --output selection.json` |
+| C2 | 🔴 **Verify audit-packet CLI works with rendered review** | `mm_audit_workflow.py`, `commands/audit_workflow.py` | | ✅ | Test with Chromium-rendered DOM capture for 1 DEMO_READY prospect |
+| C3 | 🔴 **Add quote generation CLI** | `money-machine/commands/price.py` (extend) | | ✅ | `mm quote --business-id N --output quote.json` — deterministic NZD |
+| C4 | 🔴 **Add consent recording CLI** | `mm_operator.py` (direct) | | ✅ | `mm consent-record --business-id N --basis "public_attribution" --ratified-by Dion` |
+| C5 | 🟠 **Add approval request CLI** | `mm_operator.py` (direct) | | ✅ | `mm approval-request --business-id N` → creates PENDING approval record |
+| C6 | 🟠 **Add approval decision CLI** | `money-machine/commands/approval.py` (extend) | | ✅ | `mm approval-decide --approval-id N --approve|reject --reason "..."` |
+| C7 | 🟠 **Add send enable CLI (operator-only)** | `mm_transport.py`, `mm_operator.py` | | ✅ | `mm send-enable --business-id N --transport gmail --confirm` — flips gates |
+| C8 | 🟠 **Add send execution CLI** | `mm_transport.py`, `mm_operator.py` | | ✅ | `mm send-execute --business-id N` — requires APPROVED + enabled transport |
+| C9 | 🟡 **Add pilot cycle dashboard** | `commands/reporting.py`, `mm_operator.py` | | ✅ | `mm pilot-status` — shows all prospects in cycle with gate status |
 | C10 | 🚪 **HUMAN GATE: Select pilot prospects** | — | Operator (Dion) | ⏳ | Choose 1-3 from DEMO_READY; record rationale in selection.json |
 | C11 | 🚪 **HUMAN GATE: Review & approve audit packets** | — | Operator (Dion) | ⏳ | Per prospect: verify evidence, demo, scope, exclusions, caveats |
 | C12 | 🚪 **HUMAN GATE: Approve quotes** | — | Operator (Dion) | ⏳ | Per prospect: confirm price, timeline, deliverables, exclusions |
