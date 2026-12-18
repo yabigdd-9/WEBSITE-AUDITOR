@@ -11,6 +11,11 @@ import sqlite3
 import sys
 import tempfile
 import time
+# Direct CLI invocation must resolve this checkout's toolkit from any directory.
+_REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPOSITORY_ROOT not in sys.path:
+    sys.path.insert(0, _REPOSITORY_ROOT)
+
 from mm_core import *
 from mm_intelligence import *
 # Keep the CLI's parser dependencies explicit.  The wildcard import above is
@@ -119,27 +124,32 @@ def run_day(d,write=True):
     start=time.perf_counter();queue=[];blocked=[];stale=[]
     for b in d.execute('SELECT b.id,b.name,m.stage,m.next_action,m.due FROM businesses b JOIN mm_deals m ON m.business_id=b.id WHERE b.is_dummy=0'):
         bid=b['id'];name=b['name']
-        try:eligible(d,bid)
-        except ValueError as e:blocked.append({'id':bid,'name':name,'reason':str(e)});continue
-        s=d.execute('SELECT * FROM mm_scores WHERE business_id=?',(bid,)).fetchone();ev=0
-        if s:
-            inputs=json.loads(s['inputs_json']);computed=score(d,bid,s['evidence_id'],**inputs);ev=computed['ev_per_human_hour_nzd'][0]
-        replies=d.execute("SELECT m.id FROM mm_messages m JOIN mm_receipts r ON r.object_id=m.id AND r.business_id=m.business_id AND r.kind='reply' WHERE m.business_id=? AND m.reply IN ('positive','question','price_objection') AND m.sent_at IS NOT NULL LIMIT 1",(bid,)).fetchone()
-        if replies:queue.append({'priority':1,'id':bid,'name':name,'action':REPLY_ACTIONS[d.execute('SELECT reply FROM mm_messages WHERE id=?',(replies[0],)).fetchone()[0]],'ev_hour_low':ev});continue
-        p=d.execute('SELECT * FROM mm_proposals WHERE business_id=? AND sent_at IS NULL AND invalidated_reason IS NULL ORDER BY id DESC LIMIT 1',(bid,)).fetchone()
-        m=d.execute('SELECT * FROM mm_messages WHERE business_id=? AND sent_at IS NULL AND invalidated_reason IS NULL ORDER BY id DESC LIMIT 1',(bid,)).fetchone()
-        chosen=p or m
-        if chosen:
-            reasons=readiness(d,bid,chosen['evidence_id'],chosen['recipient'])
-            if not reasons:
-                priority=2 if p else (3 if m['kind']=='followup' and m['approved_hash'] else 4)
-                queue.append({'priority':priority,'id':bid,'name':name,'action':'Human review of exact proposal' if p else 'Human review of exact outreach; no automatic send','ev_hour_low':ev});continue
-            blocked.append({'id':bid,'name':name,'reason':'; '.join(reasons)})
-        e=d.execute('SELECT * FROM mm_evidence WHERE business_id=? ORDER BY julianday(checked_at) DESC,id DESC LIMIT 1',(bid,)).fetchone()
-        if not e or not fresh(e['checked_at']):stale.append({'id':bid,'name':name,'reason':'Missing' if not e else 'Expired'})
-        # Diagnosis beats further demo work where the sales premise was refuted.
-        priority=5 if bid==5 else 6 if e else 7
-        queue.append({'priority':priority,'id':bid,'name':name,'action':b['next_action'] if e else 'Capture current website evidence; verify a commercial problem before offering work','ev_hour_low':ev})
+        try:
+            eligible(d,bid)
+        except Exception as e:
+            blocked.append({'id':bid,'name':name,'reason':f"Eligibility check failed: {str(e)}"});continue
+
+        try:
+            s=d.execute('SELECT * FROM mm_scores WHERE business_id=?',(bid,)).fetchone();ev=0
+            if s:
+                inputs=json.loads(s['inputs_json']);computed=score(d,bid,s['evidence_id'],**inputs);ev=computed['ev_per_human_hour_nzd'][0]
+            replies=d.execute("SELECT m.id FROM mm_messages m JOIN mm_receipts r ON r.object_id=m.id AND r.business_id=m.business_id AND r.kind='reply' WHERE m.business_id=? AND m.reply IN ('positive','question','price_objection') AND m.sent_at IS NOT NULL LIMIT 1",(bid,)).fetchone()
+            if replies:queue.append({'priority':1,'id':bid,'name':name,'action':REPLY_ACTIONS[d.execute('SELECT reply FROM mm_messages WHERE id=?',(replies[0],)).fetchone()[0]],'ev_hour_low':ev});continue
+            p=d.execute('SELECT * FROM mm_proposals WHERE business_id=? AND sent_at IS NULL AND invalidated_reason IS NULL ORDER BY id DESC LIMIT 1',(bid,)).fetchone()
+            m=d.execute('SELECT * FROM mm_messages WHERE business_id=? AND sent_at IS NULL AND invalidated_reason IS NULL ORDER BY id DESC LIMIT 1',(bid,)).fetchone()
+            chosen=p or m
+            if chosen:
+                reasons=readiness(d,bid,chosen['evidence_id'],chosen['recipient'])
+                if not reasons:
+                    priority=2 if p else (3 if m['kind']=='followup' and m['approved_hash'] else 4)
+                    queue.append({'priority':priority,'id':bid,'name':name,'action':'Human review of exact proposal' if p else 'Human review of exact outreach; no automatic send','ev_hour_low':ev});continue
+                blocked.append({'id':bid,'name':name,'reason':'; '.join(reasons)})
+            e=d.execute('SELECT * FROM mm_evidence WHERE business_id=? ORDER BY julianday(checked_at) DESC,id DESC LIMIT 1',(bid,)).fetchone()
+            if not e or not fresh(e['checked_at']):stale.append({'id':bid,'name':name,'reason':'Missing' if not e else 'Expired'})
+            priority=5 if bid==5 else 6 if e else 7
+            queue.append({'priority':priority,'id':bid,'name':name,'action':b['next_action'] if e else 'Capture current website evidence; verify a commercial problem before offering work','ev_hour_low':ev})
+        except Exception as e:
+            blocked.append({'id':bid,'name':name,'reason':f"Queue processing failed: {str(e)}"})
     queue.sort(key=lambda x:(x['priority'],-x['ev_hour_low'],x['id']))
     email_contacts=[]
     if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='email_policy'").fetchone():
@@ -283,6 +293,14 @@ def cmd_dead_letter_resolve(reason):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='cmd',required=True)
     for cmd in ('daily','run-day','status','money','learn','backup','init','health','metrics','errors','queue','observability-snapshot'):s.add_parser(cmd)
+    q=s.add_parser('integrations',help='Show local agent, MCP, router, and service status')
+    q.add_argument('--json',action='store_true',dest='as_json',help='Print machine-readable JSON')
+    q=s.add_parser('webhook-server',help='Run the loopback-only local event receiver')
+    q.add_argument('--host',default=os.environ.get('MM_WEBHOOK_HOST','127.0.0.1'))
+    q.add_argument('--port',type=int,default=None)
+    q=s.add_parser('a2a-gateway',help='Run the loopback, free-role-only A2A gateway')
+    q.add_argument('--host',default=os.environ.get('MM_A2A_GATEWAY_HOST','127.0.0.1'))
+    q.add_argument('--port',type=int,default=None)
     # Add --root-causes flag to errors command
     errors_parser = s._name_parser_map['errors']
     errors_parser.add_argument('--root-causes', '--root-cases', dest='root_causes', action='store_true', help='Show root causes of recurring errors from pipeline')
@@ -366,6 +384,13 @@ def main(argv=None):
     q=s.add_parser('agent-policy-check');q.add_argument('--file',required=True)
     q=s.add_parser('challenger-eval');q.add_argument('--golden',required=True);q.add_argument('--baseline',required=True);q.add_argument('--challenger',required=True);q.add_argument('--min-improvement',type=float,default=0.01)
     q=s.add_parser('model-plan');q.add_argument('--purpose',required=True)
+    q=s.add_parser('intelligence-freshness', help='Report label age without changing decisions')
+    q.add_argument('--as-of')
+    q.add_argument('--limit', type=int, default=5000)
+    q.add_argument('--min-confirmed', type=int, default=30)
+    q.add_argument('--stale-after-days', type=float, default=90.0)
+    q.add_argument('--slow-confirmation-days', type=float, default=30.0)
+    q=s.add_parser('restore-check');q.add_argument('--bundle',required=True,help='Verify a backup in disposable staging only')
     q=s.add_parser('deploy-check');q.add_argument('--candidate');q.add_argument('--execute',action='store_true')
     s.add_parser('bottlenecks')
     q=s.add_parser('schedule');q.add_argument('--limit',type=int,default=10)
@@ -377,6 +402,21 @@ def main(argv=None):
     q=s.add_parser('db-check')
     q=s.add_parser('safe-mode');q.add_argument('action',choices=['on','off','status'])
     a=p.parse_args(argv)
+    if a.cmd=='intelligence-freshness':
+        from mm_intelligence_freshness import freshness_report
+        with contextlib.closing(connect(readonly=True)) as d:
+            result = freshness_report(
+                d, as_of=a.as_of, limit=a.limit, min_confirmed=a.min_confirmed,
+                stale_after_days=a.stale_after_days,
+                slow_confirmation_days=a.slow_confirmation_days,
+            )
+        print(json.dumps(result, indent=2))
+        return 0
+    if a.cmd=='restore-check':
+        import mm_deploy
+        result=mm_deploy.verify_backup_restore(a.bundle)
+        print(json.dumps(result,indent=2))
+        return 0 if result['status']=='VERIFIED_STAGING_RESTORE' else 2
 
     if a.cmd=='dead-letter':
         if getattr(a,'dead_letter_action',None)=='resolve':
@@ -400,6 +440,19 @@ def main(argv=None):
     if a.cmd=='health':
         import mm_observability
         result=mm_observability.health();print(json.dumps(result,indent=2,default=str));return 0
+    if a.cmd=='integrations':
+        from integrations.registry import integrations_status, format_integrations_status
+        result=integrations_status()
+        print(json.dumps(result,indent=2,default=str) if a.as_json else format_integrations_status(result))
+        return 0
+    if a.cmd=='webhook-server':
+        from integrations.webhooks import serve
+        serve(host=a.host,port=a.port)
+        return 0
+    if a.cmd=='a2a-gateway':
+        from integrations.a2a_gateway import serve
+        serve(host=a.host,port=a.port)
+        return 0
     if a.cmd in ('health','metrics','errors','queue','dead-letter','observability-snapshot'):
         import mm_observability
         functions={
@@ -566,7 +619,9 @@ def main(argv=None):
         import mm_pipeline, mm_approval, mm_model_router, mm_workers
         readonly=a.cmd in ('approval-check',)
         with contextlib.closing(connect(readonly=readonly)) as d, d:
-            mm_pipeline.migrate(d);mm_approval.migrate(d)
+            if not readonly:
+                mm_pipeline.migrate(d)
+                mm_approval.migrate(d)
             if a.cmd=='pipeline-status':result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-health':result=mm_pipeline.health(d)
             elif a.cmd=='pipeline-enqueue':result=dict(mm_pipeline.enqueue(d,a.id,a.state))
@@ -576,7 +631,7 @@ def main(argv=None):
             elif a.cmd=='approval-decide':result=mm_approval.decide(d,a.approval_id,a.actor,a.reason)
             elif a.cmd=='model-plan':result=mm_model_router.plan(d,a.purpose)
             elif a.cmd=='deploy-check':
-                if not a.execute:result={'status':'DRY_RUN','required_gates':list(__import__('mm_deploy').REQUIRED_GATES),'note':'Pass --execute to run gates. Deployment is local-workstation only.'}
+                if not a.execute:result={'status':'DRY_RUN','required_gates':list(__import__('mm_deploy').REQUIRED_GATES),'note':'Pass --execute to run gates. Checks do not deploy or promote a release.'}
                 else:
                     import mm_deploy
                     tests=['test_acceptance','test_email_finder','test_email_hardening','test_email_integration','test_lead_qualifier','test_outreach','test_pipeline','test_polish']
@@ -590,7 +645,10 @@ def main(argv=None):
                     max_cycles=int(getattr(a,'cycles',0) or 0),
                     report_every=int(getattr(a,'report_every',10)))
                 result={'cycles':cycles,'workers':sorted(names)}
-        print(json.dumps(result,indent=2,default=str));return 0
+        print(json.dumps(result,indent=2,default=str))
+        if a.cmd=='deploy-check' and a.execute and result['status']!='PRE_RELEASE_CHECKS_PASSED':
+            return 2
+        return 0
     if a.cmd=='init':
         b=backup()
         with contextlib.closing(connect()) as d,d:migrate(d,b)

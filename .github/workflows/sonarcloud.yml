@@ -63,7 +63,7 @@ jobs:
         with:
           args: >
             -Dsonar.qualitygate.wait=true
-            -Dsonar.qualitygate.timeout=300
+            -Dsonar.qualitygate.timeout=900
 
       - name: Report SonarCloud processing details
         if: always()

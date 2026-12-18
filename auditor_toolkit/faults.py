@@ -30,6 +30,20 @@ ROOT_CAUSES = {
 }
 
 
+SEVERITY_IMPACT = {
+    "browser_runtime": 0.8,
+    "availability": 1.0,
+    "visual_layout": 0.3,
+    "accessibility": 0.4,
+    "conversion": 0.9,
+    "security_trust": 0.7,
+    "seo_content": 0.5,
+}
+
+def get_severity(taxonomy: str) -> float:
+    return SEVERITY_IMPACT.get(taxonomy, 0.5)
+
+
 def category(defect: dict[str, Any]) -> str:
     check = str(defect.get("check") or defect.get("defect_key") or "").lower()
     for name, keys in TAXONOMY.items():
@@ -70,16 +84,38 @@ def group_root_causes(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for root, members in sorted(groups.items()):
         ids = [str(member.get("finding_id") or fault_key(member)) for member in members]
         categories = sorted({category(member) for member in members})
+        # Calculate composite severity for the group
+        severities = [get_severity(cat) for cat in categories]
+        composite_severity = max(severities) if severities else 0.5
+        # Correlation alone cannot prove a common cause.
+        ranks = ("UNKNOWN", "WEAK", "MODERATE", "STRONG", "PROVEN")
+        scores = [ranks.index(confidence(member)["class"]) for member in members]
+        rank = int(sum(scores) / len(scores) + 0.5)
+        group_conf = ranks[min(rank, 2)] if len(members) > 1 else ranks[rank]
         result.append({
             "root_cause_id": root,
             "taxonomy": categories,
             "finding_ids": ids,
             "symptom_count": len(members),
+            "composite_severity": round(composite_severity, 2),
+            "severity_label": _severity_label(composite_severity),
             "likely": len(members) > 1,
-            "confidence": "MODERATE" if len(members) > 1 else confidence(members[0])["class"],
+            "confidence": group_conf,
             "explanation": "Correlated symptoms suggest one root cause; verify before claiming causation.",
         })
     return result
+
+
+def _severity_label(score: float) -> str:
+    if score >= 0.8:
+        return "CRITICAL"
+    elif score >= 0.6:
+        return "HIGH"
+    elif score >= 0.4:
+        return "MEDIUM"
+    elif score >= 0.2:
+        return "LOW"
+    return "NEGLIGIBLE"
 
 
 def regression(current: list[dict[str, Any]], previous: list[dict[str, Any]]) -> dict[str, list[str]]:

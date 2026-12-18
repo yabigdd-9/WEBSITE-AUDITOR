@@ -169,3 +169,10 @@ Human review remains REQUIRED everywhere; `outreach_eligible` flips only via the
 - Core CI jobs passing: Full Python regression, Local browser and PDF regression, test, smoke-test
 - `./mm doctor --profile research-only`: db_integrity=ok, models_enabled=false, $0 model cost
 - Fixed: textstat dependency, portal extra for smoke-test, removed outdated test files
+## Repo-owned A2A free-route boundary (2026-09-24)
+
+- Added `integrations/a2a_gateway.py`, a loopback-only A2A JSON-RPC gateway that accepts explicit role requests and routes them through the checked `money-machine/scripts/free_role_router.py` policy only. SQLite idempotency stores request hashes/status only (not prompt/answer). It does not enable or call OmniRoute's native A2A server.
+- Gateway defaults off and requires `MM_A2A_GATEWAY_ENABLED=1`, `MM_A2A_FREE_ROUTING=1`, `MM_ALLOW_EXTERNAL_FREE_MODELS=1`, and a local `MM_A2A_GATEWAY_TOKEN`. Inputs must be public or synthetic; secret-like prompts are rejected, personal data/path patterns are redacted, and only catalog-confirmed `:free` models with all-zero price caps are eligible.
+- Added `./mm a2a-gateway` and a separate integration health entry on loopback port 8094. No provider calls were made during implementation/tests. Existing send-disabled, `paid_allowed=false`, `max_cost_usd=0` boundaries remain unchanged.
+- The router CLI now reads the canonical in-repo `money-machine/config/routing.yaml`; its tests no longer skip due to a nonexistent host-only config path.
+- Gateway remains intentionally disabled until an operator supplies a local bearer token and explicitly opts in to external free-model use. The native OmniRoute A2A feature remains separate and must remain disabled to prevent bypassing this repo-owned guardrail.

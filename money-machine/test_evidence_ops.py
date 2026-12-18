@@ -166,14 +166,18 @@ class TypedSearchErrors(EvidenceOps):
         self.assertTrue(ctx.exception.code.startswith('BLOCKED_SEARCH_'))
 
     def test_discover_search_cli_prints_typed_block(self):
+        site = LoopbackSite()
+        self.addCleanup(site.stop)
+        endpoint = site.url("dead")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = mm_operator.main(['discover-search', '--query', 'heat pumps',
-                                   '--region', 'Canterbury', '--dry-run'])
+                                   '--region', 'Canterbury', '--endpoint', endpoint, '--dry-run'])
         self.assertEqual(rc, 0)
         doc = json.loads(out.getvalue())
         self.assertEqual(doc['candidates'], [])
-        self.assertTrue(doc['blocked']['code'].startswith('BLOCKED_SEARCH_'))
+        self.assertEqual(doc['blocked']['code'], 'BLOCKED_SEARCH_BAD_STATUS')
+        self.assertEqual(doc['blocked']['endpoint'], endpoint)
 
     def test_frozen_signature_still_ranked_when_service_present(self):
         site = LoopbackSite()
