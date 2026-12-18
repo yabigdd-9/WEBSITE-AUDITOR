@@ -335,6 +335,35 @@ def quote_file(name, *, output=False):
         os.close(directory)
 
 
+def verify_local_search(endpoint, timeout):
+    """Check only the isolated local service. Never follow redirects or proxy settings."""
+    from http.client import HTTPConnection, HTTPException
+
+    if endpoint != "http://127.0.0.1:8888" or not 1 <= timeout <= 30:
+        raise ValueError("Expected local SearXNG and a 1-30 second timeout")
+    result = dict(endpoint=endpoint, timestamp=now(), status="ERROR", detail="Invalid search response")
+    try:
+        with contextlib.closing(HTTPConnection("127.0.0.1", 8888, timeout=timeout)) as conn:
+            conn.request("GET", "/search?q=test&format=json")
+            with conn.getresponse() as response:
+                if response.status != 200:
+                    result["detail"] = f"HTTP {response.status}"
+                    return result
+                body = response.read(1000001)
+                if len(body) > 1000000:
+                    return result
+                data = json.loads(body)
+                if isinstance(data, dict) and isinstance(data.get("results"), list):
+                    result.update(status="OK", detail=f"Returned {len(data['results'])} results")
+    except TimeoutError:
+        result.update(status="TIMEOUT", detail="Request timed out")
+    except (OSError, HTTPException):
+        result.update(status="UNAVAILABLE", detail="Local search unavailable")
+    except ValueError:
+        result["detail"] = "Invalid JSON"
+    return result
+
+
 def main(argv=None):
     from mm_core import connect, root
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='cmd',required=True)
@@ -778,39 +807,9 @@ def main(argv=None):
         print(json.dumps(run_summary, indent=2, default=str))
         return 0
     if a.cmd=='searxng-verify':
-        from urllib.request import urlopen
-        from urllib.error import URLError
-        endpoint=a.endpoint
-        timeout=a.timeout
-        result={'endpoint':endpoint,'status':'UNKNOWN','detail':'','timestamp':now()}
-        try:
-            with urlopen(f"{endpoint}/search?q=test&format=json",timeout=timeout) as resp:
-                if resp.status==200:
-                    data=json.loads(resp.read().decode('utf-8'))
-                    if 'results' in data:
-                        result['status']='OK'
-                        result['detail']=f"Returned {len(data['results'])} results"
-                    else:
-                        result['status']='ERROR'
-                        result['detail']='Invalid response format: missing results'
-                else:
-                    result['status']='ERROR'
-                    result['detail']=f'HTTP {resp.status}'
-        except URLError as e:
-            detail=str(e)
-            if 'Connection refused' in detail:
-                result['status']='UNAVAILABLE'
-                result['detail']='Connection refused - is SearXNG running?'
-            elif 'timed out' in detail.lower():
-                result['status']='TIMEOUT'
-                result['detail']='Request timed out'
-            else:
-                result['status']='ERROR'
-                result['detail']=detail
-        except Exception as e:
-            result['status']='ERROR'
-            result['detail']=str(e)
-        print(json.dumps(result,indent=2,default=str));return 0
+        result = verify_local_search(a.endpoint, a.timeout)
+        print(json.dumps(result, indent=2))
+        return 0 if result["status"] == "OK" else 1
     if a.cmd=='audit-backfill':
         import mm_evidence_ops
         with contextlib.closing(connect()) as d,d:

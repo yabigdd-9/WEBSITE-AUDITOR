@@ -386,3 +386,18 @@ class QuoteFiles(unittest.TestCase):
             (folder / 'link.txt').symlink_to(folder / 'body.txt')
             with self.assertRaises(OSError):
                 quote_file('link.txt')
+
+class LocalSearchCheck(unittest.TestCase):
+    def test_only_fixed_local_service(self):
+        from unittest.mock import patch
+        from mm_operator import verify_local_search
+        with patch('http.client.HTTPConnection') as connection:
+            with self.assertRaises(ValueError):
+                verify_local_search('https://example.org', 5)
+            connection.assert_not_called()
+            response = connection.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 302
+            self.assertEqual(verify_local_search('http://127.0.0.1:8888', 5)['status'], 'ERROR')
+            response.status = 200
+            response.read.return_value = b'{"results":[]}'
+            self.assertEqual(verify_local_search('http://127.0.0.1:8888', 5)['status'], 'OK')
