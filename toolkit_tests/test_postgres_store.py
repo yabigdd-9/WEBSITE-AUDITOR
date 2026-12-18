@@ -398,3 +398,25 @@ def test_selected_direct_and_session_connections_are_accepted(pooled):
     assert options["user"] == user
     assert options["sslrootcert"] == "system"
     assert options["connect_timeout"] == 10
+
+
+def test_unreviewed_search_queue_roundtrip(store, tmp_path):
+    from datetime import datetime, timezone
+
+    from scripts.intake_review_queue import shortlist
+
+    with store.transaction(bootstrap=True) as state:
+        state.update(storage_authority="postgres", checkpoint_import=True)
+    packet = {"candidates": [{"domain": "sample.co.nz", "query": "builder timaru",
+                              "audit_authorized": False}]}
+    with store.transaction() as state:
+        shortlist(state, packet, datetime.now(timezone.utc))
+    before = store.read()
+    assert not before["prospects"]
+    assert not before["pending_search_review"]["sample.co.nz"]["audit_authorized"]
+    path = tmp_path / "review.json"
+    store.backup(path)
+    with local_postgres() as uri:
+        recovered = PostgresPipelineStore(connect=lambda: psycopg.connect(uri, autocommit=True))
+        recovered.restore_empty(path)
+        assert recovered.read() == before

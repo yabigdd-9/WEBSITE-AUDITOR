@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: ['scripts/hosted_intake.py', '.github/workflows/hosted-intake.yml']
+    paths: ['scripts/hosted_intake.py', 'scripts/intake_review_queue.py', '.github/workflows/hosted-intake.yml']
   pull_request:
-    paths: ['scripts/hosted_intake.py', '.github/workflows/hosted-intake.yml']
+    paths: ['scripts/hosted_intake.py', 'scripts/intake_review_queue.py', '.github/workflows/hosted-intake.yml']
 permissions:
   contents: read
 concurrency:
@@ -44,12 +44,27 @@ jobs:
           curl -fsS --retry 12 --retry-delay 3 --retry-all-errors --max-time 5 http://127.0.0.1:8888/ >/dev/null
       - name: Build encrypted review packet
         env:
+          WA_STAGE_REVIEW: ${{ github.ref == 'refs/heads/master' && vars.WA_PIPELINE_ENABLED == 'true' && vars.WA_PIPELINE_STORAGE == 'postgres' }}
           MM_REPORT_PUBLIC_KEY_B64: ${{ vars.MM_REPORT_PUBLIC_KEY_B64 }}
         run: python -m scripts.hosted_intake
+      - run: docker stop search
       - if: github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: encrypted-intake
           path: ${{ runner.temp }}/intake.enc
+          if-no-files-found: error
+          retention-days: 30
+      - name: Update private review queue without authorizing any website
+        if: github.ref == 'refs/heads/master' && vars.WA_PIPELINE_ENABLED == 'true' && vars.WA_PIPELINE_STORAGE == 'postgres'
+        env:
+          WA_POSTGRES_DSN: ${{ secrets.WA_POSTGRES_DSN }}
+          MM_REPORT_PUBLIC_KEY_B64: ${{ vars.MM_REPORT_PUBLIC_KEY_B64 }}
+        run: python -m scripts.intake_review_queue
+      - if: github.ref == 'refs/heads/master' && vars.WA_PIPELINE_ENABLED == 'true' && vars.WA_PIPELINE_STORAGE == 'postgres'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-review-queue
+          path: ${{ runner.temp }}/review-queue.enc
           if-no-files-found: error
           retention-days: 30
