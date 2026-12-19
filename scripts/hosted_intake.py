@@ -9,16 +9,25 @@ from scripts.report_vault import write_encrypted
 
 TRADES = ("plumber", "electrician", "builder")
 LOCATIONS = ("christchurch", "timaru", "rangiora", "ashburton", "rolleston")
+AU_LOCATIONS = ("sydney", "melbourne", "brisbane", "perth", "adelaide", "darwin", "hobart", "canberra", "goondiwindi")
+MARKETS = {
+    "canterbury": (LOCATIONS, "Canterbury", ".co.nz", "pending_search_review"),
+    "australia": (AU_LOCATIONS, "Australia", ".com.au", "pending_australia_search_review"),
+}
 
 
-def collect(search, now):
-    location = LOCATIONS[now.toordinal() % len(LOCATIONS)]
+def collect(search, now, market="canterbury"):
+    locations, region, suffix, _ = MARKETS[market]
+    location = locations[now.toordinal() % len(locations)]
     unique = {}
     for trade in TRADES:
         query = f"{trade} {location}"
-        for row in search(query, "Canterbury", limit=25):
-            host = canonical_domain(row["public_website"])
-            if host.endswith(".co.nz"):
+        for row in search(query, region, limit=25):
+            try:
+                host = canonical_domain(row["public_website"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if host.endswith(suffix) and host != suffix[1:]:
                 unique.setdefault(host, {
                     "domain": host, "source_url": row["public_website"],
                     "query": query, "source_lane": "searxng",
@@ -26,14 +35,15 @@ def collect(search, now):
                 })
     if not unique:
         raise RuntimeError("No candidate domains returned by hosted search")
-    return {"created_at": now.isoformat(), "candidates": list(unique.values())[:50]}
+    return {"created_at": now.isoformat(), "market": market, "candidates": list(unique.values())[:50]}
 
 
 def main():
     key = os.environ["MM_REPORT_PUBLIC_KEY_B64"]
     if not key:
         raise RuntimeError("Missing report encryption configuration")
-    document = collect(existing_adapter().searxng_candidates, datetime.now(timezone.utc))
+    market = os.environ.get("WA_INTAKE_MARKET", "canterbury")
+    document = collect(existing_adapter().searxng_candidates, datetime.now(timezone.utc), market)
     write_encrypted(document, key, Path(os.environ["RUNNER_TEMP"]) / "intake.enc")
     if os.environ.get("WA_STAGE_REVIEW") == "true":
         path = Path(os.environ["RUNNER_TEMP"]) / "pending-review.json"
